@@ -144,7 +144,28 @@ it('rejects a second Acting PS activation while one is already active (BR-023)',
 
     $this->actingAs($ps)
         ->postJson('/api/v1/sdt/acting-ps/activate', ['user_id' => $officerB->id])
-        ->assertStatus(422);
+        ->assertStatus(422)
+        ->assertJsonPath('errors.0', 'An Acting PS is already active in this department. Deactivate them before activating someone else.');
+});
+
+it('TC-FR-SDT-006-B: explains a deactivation when no Acting PS is active', function () {
+    $ministry = Ministry::factory()->create();
+    $ps = ministryPs($ministry);
+
+    $this->actingAs($ps)
+        ->postJson('/api/v1/sdt/acting-ps/deactivate')
+        ->assertStatus(422)
+        ->assertJsonPath('errors.0', 'No Acting PS is currently active in this department.');
+});
+
+it('TC-FR-SDT-004-C: explains why a PS cannot be made Acting PS', function () {
+    $ministry = Ministry::factory()->create();
+    $ps = ministryPs($ministry);
+
+    $this->actingAs($ps)
+        ->postJson('/api/v1/sdt/acting-ps/activate', ['user_id' => $ps->id])
+        ->assertStatus(422)
+        ->assertJsonPath('errors.0', 'This person is already the PS or Acting PS.');
 });
 
 it('lets the activating PS deactivate the Acting PS and reverts their role (FR-SDT-006)', function () {

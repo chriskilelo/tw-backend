@@ -65,7 +65,7 @@ class SdtService
     public function activateActingPs(User $activator, User $target): void
     {
         if ($target->ministry_id === null) {
-            throw new InvalidArgumentException('The Acting PS candidate must belong to a ministry.');
+            throw new InvalidArgumentException('The Acting PS must be an account in a department.');
         }
 
         // ADR-006: every activator except a System Administrator is pinned to
@@ -75,13 +75,13 @@ class SdtService
         }
 
         if (in_array($target->role?->name, ['Ministry PS', 'Acting PS'], true)) {
-            throw new InvalidArgumentException('The Acting PS candidate cannot already hold PS authority.');
+            throw new InvalidArgumentException('This person is already the PS or Acting PS.');
         }
 
         $ministry = Ministry::query()->findOrFail($target->ministry_id);
 
         if ($ministry->acting_ps_active) {
-            throw new InvalidArgumentException('An Acting PS assignment is already active for this ministry (BR-023).');
+            throw new InvalidArgumentException('An Acting PS is already active in this department. Deactivate them before activating someone else.');
         }
 
         $actingPsRole = Role::query()->where('name', 'Acting PS')->firstOrFail();
@@ -120,7 +120,7 @@ class SdtService
         }
 
         if (! $ministry->acting_ps_active || $ministry->acting_ps_user_id === null) {
-            throw new InvalidArgumentException('No Acting PS assignment is currently active for this ministry.');
+            throw new InvalidArgumentException('No Acting PS is currently active in this department.');
         }
 
         $target = User::query()->findOrFail($ministry->acting_ps_user_id);
