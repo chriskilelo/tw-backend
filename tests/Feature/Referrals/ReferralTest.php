@@ -78,6 +78,27 @@ it('rejects recording a referral when the organisation id is missing', function 
         ->assertStatus(422);
 });
 
+it('refuses a deactivated organisation, or another department\'s, with a clear message (TC-FR-REF-001-B, ISS-023)', function () {
+    $ministry = Ministry::factory()->create();
+    $mission = Mission::factory()->create();
+    $attache = referralMinistryAttache($ministry, $mission);
+    $inquiry = Inquiry::factory()->create(['ministry_id' => $ministry->id, 'mission_id' => $mission->id]);
+    $retired = ReferralOrganisation::factory()->create(['ministry_id' => $ministry->id, 'active' => false]);
+    $foreign = ReferralOrganisation::factory()->create(['ministry_id' => Ministry::factory()->create()->id, 'active' => true]);
+
+    foreach ([$retired, $foreign] as $organisation) {
+        $response = $this->actingAs($attache)->postJson("/api/v1/inquiries/{$inquiry->id}/referrals", [
+            'referral_organisation_id' => $organisation->id,
+            'referral_date' => now()->toDateString(),
+        ]);
+
+        $response->assertStatus(422);
+        expect($response->json('errors'))->toContain('Choose an organisation from your department\'s active list.');
+    }
+
+    expect(ReferralEntry::query()->count())->toBe(0);
+});
+
 it('rejects a non-attache role from recording a referral', function () {
     $ministry = Ministry::factory()->create();
     $mission = Mission::factory()->create();
