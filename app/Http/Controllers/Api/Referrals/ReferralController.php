@@ -52,7 +52,7 @@ class ReferralController extends Controller
 
     public function store(StoreReferralRequest $request, Inquiry $inquiry): JsonResponse
     {
-        Gate::authorize('create', ReferralEntry::class);
+        Gate::authorize('create', [ReferralEntry::class, $inquiry]);
 
         $organisation = ReferralOrganisation::findOrFail($request->validated('referral_organisation_id'));
 

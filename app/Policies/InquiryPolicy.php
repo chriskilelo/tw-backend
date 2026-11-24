@@ -43,11 +43,13 @@ class InquiryPolicy extends BasePolicy
     /**
      * FR-HOM-001 AC2: a Head or Deputy Head of Mission reads an inquiry of
      * their own mission in full, progress notes included; never another
-     * mission's. The MFA roles never read an inquiry's content.
+     * mission's. The MFA roles never read an inquiry's content. A Ministry
+     * Attache reads its own mission's inquiries only, inquirer contact
+     * details included (FR-AUTH-014 AC2).
      */
     public function view(User $user, Inquiry $inquiry): bool
     {
-        return $this->governanceReadAccess($user, $inquiry->mission_id) ?? true;
+        return $this->missionReadAccess($user, $inquiry->mission_id) ?? true;
     }
 
     public function create(User $user): bool

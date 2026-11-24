@@ -207,7 +207,7 @@ it('never returns another ministry\'s alerts through the real alerts endpoint (T
     $attacheA = alertMinistryAttache($ministryA, $missionA);
     alertMinistryAttache($ministryB, $missionB);
 
-    Alert::factory()->create(['ministry_id' => $ministryA->id]);
+    Alert::factory()->create(['ministry_id' => $ministryA->id, 'mission_id' => $missionA->id]);
     $foreignAlert = Alert::factory()->create(['ministry_id' => $ministryB->id]);
 
     $response = $this->actingAs($attacheA)->getJson('/api/v1/alerts');

@@ -61,6 +61,12 @@ abstract class BasePolicy
     public const array MFA_ROLES = ['MFA HQ Officer', 'MFA Principal Secretary'];
 
     /**
+     * FR-AUTH-014 / BR-001: the field role confined to its own mission's
+     * alerts, inquiries, reports and directives.
+     */
+    public const string MINISTRY_ATTACHE = 'Ministry Attache';
+
+    /**
      * Abilities that represent read access and are exempt from the blanket
      * denial below.
      *
@@ -127,6 +133,23 @@ abstract class BasePolicy
         }
 
         return null;
+    }
+
+    /**
+     * The record-level read rule for records tied to one mission (alerts,
+     * inquiries and their referrals): governanceReadAccess() for the
+     * governance roles, and for a Ministry Attache its own mission only
+     * (FR-AUTH-014, BR-001), since ministry scoping alone hands it every
+     * mission in the department. An attache without a mission fails closed.
+     * Returns null for every other role (the department-wide HQ roles).
+     */
+    protected function missionReadAccess(User $user, ?string $recordMissionId): ?bool
+    {
+        if ($user->role?->name === self::MINISTRY_ATTACHE) {
+            return $user->mission_id !== null && $user->mission_id === $recordMissionId;
+        }
+
+        return $this->governanceReadAccess($user, $recordMissionId);
     }
 
     protected function isMfaRole(User $user): bool

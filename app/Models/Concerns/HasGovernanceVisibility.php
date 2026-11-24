@@ -19,6 +19,9 @@ use Illuminate\Database\Eloquent\Builder;
  *  - MFA HQ Officer / MFA Principal Secretary: nothing. They see aggregate
  *    counts and metadata through the MFA awareness view only (FR-MFA-001
  *    AC2).
+ *  - Ministry Attache: its own mission's records (FR-AUTH-014, BR-001);
+ *    the global scope already confines it to its department. No mission
+ *    posting, nothing.
  *  - Every other role: unchanged. Ministry isolation stays with the global
  *    scope (CLAUDE.md Section 4, Rule 1).
  *
@@ -38,7 +41,7 @@ trait HasGovernanceVisibility
             return;
         }
 
-        if (in_array($role, BasePolicy::MISSION_OVERSIGHT_ROLES, true)) {
+        if ($role === BasePolicy::MINISTRY_ATTACHE || in_array($role, BasePolicy::MISSION_OVERSIGHT_ROLES, true)) {
             if ($user->mission_id === null) {
                 $query->whereRaw('1 = 0');
 

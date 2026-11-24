@@ -154,7 +154,7 @@ it('refuses a role that may not delegate before validating what it sent (TC-FR-A
 
 // --- What the alert detail offers each user ---------------------------------------
 
-it('returns the requesting user\'s allowed actions with the alert detail (TC-FR-ALERT-009-E)', function (string $who, array $expected) {
+it('returns the requesting user\'s allowed actions with the alert detail (TC-FR-ALERT-009-E)', function (string $who, ?array $expected) {
     $world = $this->world;
     $alert = $world->assignedAlert();
     $viewer = match ($who) {
@@ -162,17 +162,22 @@ it('returns the requesting user\'s allowed actions with the alert detail (TC-FR-
         'other officer' => $world->otherOfficer,
         'PS' => $world->ps,
         'submitting attache' => $world->berlinAttache,
-        'other attache' => $world->accraAttache,
+        'other mission\'s attache' => $world->accraAttache,
         'director' => $world->director,
     };
 
-    $this->actingAs($viewer)->getJson("/api/v1/alerts/{$alert->id}")->assertOk()->assertJsonPath('data.allowed_actions', $expected);
+    $response = $this->actingAs($viewer)->getJson("/api/v1/alerts/{$alert->id}");
+
+    // Another mission's attache cannot open the alert at all (FR-AUTH-014 AC2).
+    $expected === null
+        ? $response->assertForbidden()
+        : $response->assertOk()->assertJsonPath('data.allowed_actions', $expected);
 })->with([
     ['assigned officer', ['edit' => false, 'delegate' => false, 'acknowledge' => true, 'post_feedback' => true]],
     ['other officer', ['edit' => false, 'delegate' => false, 'acknowledge' => false, 'post_feedback' => false]],
     ['PS', ['edit' => false, 'delegate' => true, 'acknowledge' => true, 'post_feedback' => true]],
     ['submitting attache', ['edit' => true, 'delegate' => false, 'acknowledge' => false, 'post_feedback' => true]],
-    ['other attache', ['edit' => false, 'delegate' => false, 'acknowledge' => false, 'post_feedback' => false]],
+    ['other mission\'s attache', null],
     ['director', ['edit' => false, 'delegate' => false, 'acknowledge' => false, 'post_feedback' => false]],
 ]);
 

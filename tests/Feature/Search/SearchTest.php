@@ -141,7 +141,7 @@ it('never returns another ministry\'s alerts in the country intelligence profile
     $mission = Mission::factory()->create();
     $attache = searchMinistryAttache($ministryA, $mission);
 
-    Alert::factory()->create(['ministry_id' => $ministryA->id, 'country' => 'Kenya']);
+    Alert::factory()->create(['ministry_id' => $ministryA->id, 'mission_id' => $mission->id, 'country' => 'Kenya']);
     Alert::factory()->create(['ministry_id' => $ministryB->id, 'country' => 'Kenya']);
 
     $response = $this->actingAs($attache)->getJson('/api/v1/search/countries/Kenya');

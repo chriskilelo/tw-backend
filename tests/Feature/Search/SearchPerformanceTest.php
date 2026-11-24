@@ -42,13 +42,15 @@ it('keeps full-text search under 500ms median at Stage 3 data volume (TC-FR-SEAR
     $now = now();
     $needleTerm = 'zephyrwoodcorridor';
 
-    // 500 alerts, one of which is the searchable needle.
+    // 500 alerts, one of which is the searchable needle, at the searching
+    // attache's own mission: an attache searches its own mission only
+    // (FR-AUTH-014), over the whole department's index.
     $alertRows = [];
     for ($i = 0; $i < 500; $i++) {
         $alertRows[] = [
             'id' => (string) Str::uuid(),
             'ministry_id' => $ministry->id,
-            'mission_id' => $missions->random()->id,
+            'mission_id' => $i === 0 ? $searchingMission->id : $missions->random()->id,
             'submitted_by_user_id' => $attache->id,
             'reference_number' => 'ALT-PERF-'.str_pad((string) $i, 6, '0', STR_PAD_LEFT),
             'country' => $i === 0 ? "Trade corridor featuring {$needleTerm} exports" : fake()->country(),

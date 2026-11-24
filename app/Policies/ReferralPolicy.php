@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Models\Inquiry;
 use App\Models\ReferralEntry;
 use App\Models\User;
 use App\Services\AdministrationService;
@@ -36,22 +37,27 @@ class ReferralPolicy extends BasePolicy
 
     /**
      * A referral (and its attachments) is part of its inquiry's content
-     * (FR-REF-006), so the governance roles read it on the inquiry's terms:
-     * a Head or Deputy Head of Mission for their own mission only, the MFA
-     * roles never (FR-HOM-001 AC2, FR-MFA-001 AC2).
+     * (FR-REF-006), so it is read on the inquiry's terms: a Head or Deputy
+     * Head of Mission and a Ministry Attache for their own mission only, the
+     * MFA roles never (FR-HOM-001 AC2, FR-MFA-001 AC2, FR-AUTH-014).
      */
     public function view(User $user, ReferralEntry $referralEntry): bool
     {
-        if (! in_array($user->role?->name, self::READ_ONLY_ROLES, true)) {
-            return true;
-        }
-
-        return (bool) $this->governanceReadAccess($user, $referralEntry->inquiry()->withoutGlobalScopes()->value('mission_id'));
+        return $this->missionReadAccess($user, $referralEntry->inquiry()->withoutGlobalScopes()->value('mission_id')) ?? true;
     }
 
-    public function create(User $user): bool
+    /**
+     * FR-REF-002: the attache handling the inquiry records its referrals,
+     * so only for its own mission's inquiry (FR-AUTH-014). The inquiry is
+     * optional so a role check alone still answers "may record referrals".
+     */
+    public function create(User $user, ?Inquiry $inquiry = null): bool
     {
-        return $user->role?->name === 'Ministry Attache';
+        if ($user->role?->name !== self::MINISTRY_ATTACHE) {
+            return false;
+        }
+
+        return $inquiry === null || ($user->mission_id !== null && $user->mission_id === $inquiry->mission_id);
     }
 
     public function uploadAttachment(User $user, ReferralEntry $referralEntry): bool

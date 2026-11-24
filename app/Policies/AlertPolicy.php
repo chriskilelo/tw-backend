@@ -55,11 +55,12 @@ class AlertPolicy extends BasePolicy
     /**
      * FR-HOM-001 AC2: a Head or Deputy Head of Mission reads an alert of
      * their own mission in full, feedback thread included; never another
-     * mission's. The MFA roles never read an alert's content.
+     * mission's. The MFA roles never read an alert's content. A Ministry
+     * Attache reads its own mission's alerts only (FR-AUTH-014 AC2).
      */
     public function view(User $user, Alert $alert): bool
     {
-        return $this->governanceReadAccess($user, $alert->mission_id) ?? true;
+        return $this->missionReadAccess($user, $alert->mission_id) ?? true;
     }
 
     public function create(User $user): bool
