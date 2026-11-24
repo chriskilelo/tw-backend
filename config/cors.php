@@ -25,7 +25,8 @@ return [
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    // Read by the SPA to tell an idle sign-out from any other 401 (FR-AUTH-010).
+    'exposed_headers' => ['X-Session-Ended'],
 
     'max_age' => 0,
 

@@ -66,7 +66,8 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:3,60');
     Route::post('/password/reset', [PasswordResetController::class, 'reset']);
 
-    Route::middleware('auth:web')->group(function (): void {
+    // idle.timeout: FR-AUTH-010, 30 minutes without user interaction ends the session.
+    Route::middleware(['auth:web', 'idle.timeout'])->group(function (): void {
         Route::post('/logout', LogoutController::class);
         Route::get('/me', [MeController::class, 'show']);
         Route::patch('/me/preferences', [MeController::class, 'updatePreferences']);

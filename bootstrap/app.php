@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnforceIdleTimeout;
 use App\Http\Middleware\MinistryScope;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -23,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'ministry.scope' => MinistryScope::class,
+            'idle.timeout' => EnforceIdleTimeout::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
