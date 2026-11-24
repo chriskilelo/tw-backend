@@ -37,34 +37,63 @@ class PasswordResetController extends Controller
         ]);
     }
 
+    /**
+     * Completes both a password reset (FR-AUTH-011) and an account activation
+     * (FR-AUTH-002). An account still pending activation may hold either an
+     * activation token (72 hours) or, if it used Forgot password, a reset token
+     * (60 minutes), so both brokers are tried for it, each with its own expiry.
+     * Every other account accepts only a reset token.
+     */
     public function reset(ResetPasswordRequest $request): JsonResponse
     {
-        $status = Password::broker('users')->reset(
-            $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user, string $password) use ($request): void {
-                $user->forceFill([
-                    'password' => Hash::make($password),
-                    'status' => UserStatus::Active,
-                    'failed_login_attempts' => 0,
-                ])->save();
+        $credentials = $request->only('email', 'password', 'password_confirmation', 'token');
 
-                DB::table('sessions')->where('user_id', $user->id)->delete();
+        $isPendingActivation = User::query()
+            ->where('email', $request->input('email'))
+            ->where('status', UserStatus::ActivationPending)
+            ->exists();
 
-                $this->auditService->record(
-                    $user,
-                    'user.password_reset.completed',
-                    User::class,
-                    $user->id,
-                    null,
-                    $request->ip(),
-                );
-            },
-        );
+        $brokers = $isPendingActivation ? ['activations', 'users'] : ['users'];
+
+        foreach ($brokers as $broker) {
+            $status = Password::broker($broker)->reset(
+                $credentials,
+                fn (User $user, string $password) => $this->completeReset($user, $password, $request->ip()),
+            );
+
+            if ($status !== Password::INVALID_TOKEN) {
+                break;
+            }
+        }
 
         if ($status !== Password::PASSWORD_RESET) {
             return $this->respondWithErrors([__($status)], 422);
         }
 
         return $this->respondWithData(['message' => __($status)]);
+    }
+
+    private function completeReset(User $user, string $password, ?string $ipAddress): void
+    {
+        $user->forceFill([
+            'password' => Hash::make($password),
+            'status' => UserStatus::Active,
+            'failed_login_attempts' => 0,
+        ])->save();
+
+        // A used link of either kind must not work again.
+        Password::broker('users')->deleteToken($user);
+        Password::broker('activations')->deleteToken($user);
+
+        DB::table('sessions')->where('user_id', $user->id)->delete();
+
+        $this->auditService->record(
+            $user,
+            'user.password_reset.completed',
+            User::class,
+            $user->id,
+            null,
+            $ipAddress,
+        );
     }
 }

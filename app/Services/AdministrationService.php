@@ -236,12 +236,14 @@ class AdministrationService
     }
 
     /**
-     * FR-AUTH-002: activation reuses the password-reset broker token (Session 7).
+     * FR-AUTH-002: the token comes from the `activations` broker, valid for
+     * 72 hours; a new email replaces any earlier activation token. The user
+     * completes it through POST /password/reset like a reset.
      * $createdBy, when given, signs the email (FR-AUTH-025).
      */
     public function sendActivationEmail(User $user, ?User $createdBy = null): void
     {
-        $token = Password::broker('users')->createToken($user);
+        $token = Password::broker('activations')->createToken($user);
 
         SendAccountActivationEmail::dispatch($user->email, $token, $createdBy ? self::signOff($createdBy) : null);
     }

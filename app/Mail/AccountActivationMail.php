@@ -10,13 +10,10 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * FR-AUTH-002: activation reuses the password-reset broker/token so a new
- * user sets their initial password through the existing
- * POST /api/v1/password/reset endpoint rather than a second, parallel
- * token mechanism. Link expiry therefore follows
- * config('auth.passwords.users.expire') rather than the 72-hour window
- * named in FR-AUTH-002 AC2; reconciling that gap requires a dedicated
- * activation-token store and is deferred to a future session.
+ * FR-AUTH-002: the token comes from the `activations` password broker, which
+ * keeps its own token table and a 72-hour expiry (AC2). The new user sets
+ * their first password through POST /api/v1/password/reset, from the
+ * frontend's /activate page.
  */
 class AccountActivationMail extends Mailable implements ShouldQueue
 {
@@ -46,6 +43,7 @@ class AccountActivationMail extends Mailable implements ShouldQueue
                     'token' => $this->token,
                     'email' => $this->email,
                 ]),
+                'expiresInHours' => intdiv((int) config('auth.passwords.activations.expire'), 60),
                 'createdBy' => $this->createdBy,
             ],
         );

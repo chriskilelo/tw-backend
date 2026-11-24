@@ -99,6 +99,15 @@ return [
             'expire' => 60,
             'throttle' => 60,
         ],
+
+        // FR-AUTH-002 AC2: activation links stay valid for 72 hours. Completed
+        // through the same POST /password/reset endpoint as a reset.
+        'activations' => [
+            'provider' => 'users',
+            'table' => 'account_activation_tokens',
+            'expire' => 72 * 60,
+            'throttle' => 60,
+        ],
     ],
 
     /*

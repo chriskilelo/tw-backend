@@ -7,7 +7,7 @@ An administrator has created a TradeWatch account for you.
 Activate Account
 </x-mail::button>
 
-Use this link to set your password and activate your account. If you were not expecting this invitation, no further action is required.
+Use this link to set your password and activate your account. It expires in {{ $expiresInHours }} hours; after that, ask your administrator to send a new one. If you were not expecting this invitation, no further action is required.
 
 Thanks,<br>
 @if($createdBy)
