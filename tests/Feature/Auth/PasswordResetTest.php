@@ -2,6 +2,8 @@
 
 use App\Enums\UserStatus;
 use App\Jobs\SendPasswordResetEmail;
+use App\Mail\AccountActivationMail;
+use App\Mail\PasswordResetMail;
 use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
@@ -115,4 +117,20 @@ it('rejects a reset with an invalid token', function () {
         'password' => 'NewPassword1',
         'password_confirmation' => 'NewPassword1',
     ])->assertStatus(422);
+});
+
+it('links the reset email to the frontend reset-password page (TC-FR-AUTH-011-D)', function () {
+    config(['app.frontend_url' => 'https://tradewatch.example.test']);
+
+    $resetUrl = (new PasswordResetMail('attache+london@example.test', 'abc123'))->content()->with['resetUrl'];
+
+    expect($resetUrl)->toBe('https://tradewatch.example.test/reset-password?token=abc123&email=attache%2Blondon%40example.test');
+});
+
+it('links the activation email to the frontend activate page (TC-FR-AUTH-002-B)', function () {
+    config(['app.frontend_url' => 'https://tradewatch.example.test']);
+
+    $activationUrl = (new AccountActivationMail('new.user@example.test', 'abc123'))->content()->with['activationUrl'];
+
+    expect($activationUrl)->toBe('https://tradewatch.example.test/activate?token=abc123&email=new.user%40example.test');
 });

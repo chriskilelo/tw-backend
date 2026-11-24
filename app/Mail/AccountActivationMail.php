@@ -42,12 +42,10 @@ class AccountActivationMail extends Mailable implements ShouldQueue
         return new Content(
             markdown: 'emails.account-activation',
             with: [
-                'activationUrl' => sprintf(
-                    '%s/activate?token=%s&email=%s',
-                    config('app.frontend_url', config('app.url')),
-                    $this->token,
-                    urlencode($this->email),
-                ),
+                'activationUrl' => config('app.frontend_url', config('app.url')).'/activate?'.http_build_query([
+                    'token' => $this->token,
+                    'email' => $this->email,
+                ]),
                 'createdBy' => $this->createdBy,
             ],
         );

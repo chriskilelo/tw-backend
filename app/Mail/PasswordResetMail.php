@@ -29,12 +29,10 @@ class PasswordResetMail extends Mailable implements ShouldQueue
         return new Content(
             markdown: 'emails.password-reset',
             with: [
-                'resetUrl' => sprintf(
-                    '%s/password/reset?token=%s&email=%s',
-                    config('app.frontend_url', config('app.url')),
-                    $this->token,
-                    urlencode($this->email),
-                ),
+                'resetUrl' => config('app.frontend_url', config('app.url')).'/reset-password?'.http_build_query([
+                    'token' => $this->token,
+                    'email' => $this->email,
+                ]),
                 'expiresInMinutes' => config('auth.passwords.users.expire'),
             ],
         );
