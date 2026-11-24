@@ -47,15 +47,36 @@ it('locks the account on the 5th consecutive failed login attempt (TC-FR-AUTH-00
         'failed_login_attempts' => 4,
     ]);
 
+    // FR-AUTH-009 AC1: the fifth failure is the one that locks, so it says so.
     $this->postJson('/api/v1/login', [
         'email' => 'attache@example.test',
         'password' => 'WrongPassword1',
-    ])->assertStatus(401);
+    ])->assertStatus(423)
+        ->assertJsonPath('errors.0', 'This account is locked. Reset your password or contact a System Administrator.');
 
     $user->refresh();
 
     expect($user->failed_login_attempts)->toBe(5);
     expect($user->status)->toBe(UserStatus::Locked);
+    expect(AuditLog::where('user_id', $user->id)->where('action', 'user.login.failed_account_locked')->count())->toBe(1);
+    $this->assertGuest();
+});
+
+it('keeps the generic message for the four failures before the lock (TC-FR-AUTH-009-C)', function () {
+    $user = User::factory()->create([
+        'email' => 'attache@example.test',
+        'password' => Hash::make('CorrectHorse1'),
+    ]);
+
+    for ($attempt = 1; $attempt <= 4; $attempt++) {
+        $this->postJson('/api/v1/login', [
+            'email' => 'attache@example.test',
+            'password' => 'WrongPassword1',
+        ])->assertStatus(401)
+            ->assertJsonPath('errors.0', 'The provided credentials are incorrect.');
+    }
+
+    expect($user->fresh()->status)->toBe(UserStatus::Active);
 });
 
 it('returns 423 for a locked account without granting access (TC-FR-AUTH-009-B)', function () {

@@ -81,6 +81,22 @@ it('lists and filters the user directory (TC-FR-AUTH-003)', function () {
     expect($response->json('meta.total'))->toBe(1);
 });
 
+it('keeps a deactivated account in the directory, under its own status filter (TC-FR-AUTH-003-B)', function () {
+    $admin = systemAdministrator();
+    $role = Role::factory()->create(['name' => 'Ministry Attache', 'layer' => '2', 'scope' => 'mission']);
+    $user = User::factory()->create(['role_id' => $role->id, 'status' => UserStatus::Active]);
+    User::factory()->create(['role_id' => $role->id, 'status' => UserStatus::Active]);
+
+    $this->actingAs($admin)->postJson("/api/v1/users/{$user->id}/deactivate")->assertOk();
+
+    $all = collect($this->actingAs($admin)->getJson('/api/v1/users?per_page=100')->assertOk()->json('data'));
+    expect($all->firstWhere('id', $user->id)['status'] ?? null)->toBe('deactivated');
+
+    $deactivated = $this->actingAs($admin)->getJson('/api/v1/users?status=deactivated')->assertOk();
+    expect(collect($deactivated->json('data'))->pluck('id')->all())->toBe([$user->id]);
+    expect($deactivated->json('meta.total'))->toBe(1);
+});
+
 it('deactivates a user without deleting the account (TC-FR-AUTH-004)', function () {
     $admin = systemAdministrator();
     $role = Role::factory()->create(['name' => 'Ministry Attache', 'layer' => '2', 'scope' => 'mission']);

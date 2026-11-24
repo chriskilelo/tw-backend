@@ -49,7 +49,10 @@ class UserController extends Controller
         $perPage = min((int) $request->integer('per_page', 25), 100);
         $ministryId = AdministrationService::listingMinistryId($request->user(), $request->input('ministry'));
 
-        $users = User::query()
+        // withTrashed(): deactivation soft-deletes the account (NFR-DATA-003),
+        // but the directory lists every status, Deactivated included
+        // (FR-AUTH-003 AC1), so it can be found and reactivated.
+        $users = User::withTrashed()
             ->with(self::RELATIONS)
             ->when($ministryId !== null, fn ($query) => $query->where('ministry_id', $ministryId))
             ->when(

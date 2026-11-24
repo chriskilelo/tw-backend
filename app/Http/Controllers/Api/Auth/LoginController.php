@@ -41,10 +41,7 @@ class LoginController extends Controller
                 $request->ip(),
             );
 
-            return $this->respondWithErrors(
-                ['This account is locked. Reset your password or contact a System Administrator.'],
-                423,
-            );
+            return $this->lockedResponse();
         }
 
         if ($user && $user->status === UserStatus::Deactivated) {
@@ -64,8 +61,8 @@ class LoginController extends Controller
         }
 
         if (! $user || ! Hash::check($request->string('password'), $user->password)) {
-            if ($user) {
-                $this->registerFailedAttempt($user, $request->ip());
+            if ($user && $this->registerFailedAttempt($user, $request->ip())) {
+                return $this->lockedResponse();
             }
 
             return $this->respondWithErrors(['The provided credentials are incorrect.'], 401);
@@ -92,7 +89,23 @@ class LoginController extends Controller
         return $this->respondWithData(['user' => $this->presentUser($user)]);
     }
 
-    private function registerFailedAttempt(User $user, ?string $ip): void
+    /**
+     * FR-AUTH-009: a locked account is refused with 423 and told how to
+     * regain access, from the failure that locks it onwards.
+     */
+    private function lockedResponse(): JsonResponse
+    {
+        return $this->respondWithErrors(
+            ['This account is locked. Reset your password or contact a System Administrator.'],
+            423,
+        );
+    }
+
+    /**
+     * Counts a failed attempt and returns whether it locked the account
+     * (the fifth consecutive failure, FR-AUTH-009 AC1).
+     */
+    private function registerFailedAttempt(User $user, ?string $ip): bool
     {
         $attempts = $user->failed_login_attempts + 1;
         $becomesLocked = $attempts >= 5;
@@ -110,6 +123,8 @@ class LoginController extends Controller
             ['failed_login_attempts' => $attempts],
             $ip,
         );
+
+        return $becomesLocked;
     }
 
     /**

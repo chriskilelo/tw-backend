@@ -51,13 +51,14 @@ it('returns 429 on the 6th login attempt within a minute (TC-NFR-SEC-002)', func
     $mission = Mission::factory()->create();
     $user = hardeningMinistryAttache($ministry, $mission);
 
+    // The fifth wrong password also locks the account (FR-AUTH-009), so it is refused with 423.
     for ($attempt = 1; $attempt <= 5; $attempt++) {
         $response = $this->postJson('/api/v1/login', [
             'email' => $user->email,
             'password' => 'wrong-password',
         ]);
 
-        $response->assertStatus(401);
+        $response->assertStatus($attempt < 5 ? 401 : 423);
     }
 
     $sixthResponse = $this->postJson('/api/v1/login', [

@@ -55,6 +55,24 @@ it('lists only the Ministry Administrator\'s own department (TC-FR-AUTH-021-A)',
     expect($ids)->toContain($ownOfficer->id)->not->toContain($foreignOfficer->id);
 });
 
+it('lists its own department\'s deactivated accounts, never another department\'s, and reactivates them (TC-FR-AUTH-021-N)', function () {
+    $sdt = Ministry::factory()->create();
+    $other = Ministry::factory()->create();
+    $admin = twoTierMinistryAdministrator($sdt);
+    $ownOfficer = twoTierUser('Ministry HQ Officer', $sdt);
+    $foreignOfficer = twoTierUser('Ministry HQ Officer', $other);
+
+    $this->actingAs($admin)->postJson("/api/v1/users/{$ownOfficer->id}/deactivate")->assertOk();
+    $this->actingAs(twoTierSystemAdministrator())->postJson("/api/v1/users/{$foreignOfficer->id}/deactivate")->assertOk();
+
+    $ids = collect($this->actingAs($admin)->getJson('/api/v1/users?status=deactivated')->assertOk()->json('data'))->pluck('id');
+    expect($ids->all())->toBe([$ownOfficer->id]);
+
+    $this->actingAs($admin)->postJson("/api/v1/users/{$ownOfficer->id}/reactivate")
+        ->assertOk()
+        ->assertJsonPath('data.status', UserStatus::Active->value);
+});
+
 it('creates an account pinned to its own department and signs the activation email (TC-FR-AUTH-021-B)', function () {
     Queue::fake();
     $sdt = Ministry::factory()->create();
