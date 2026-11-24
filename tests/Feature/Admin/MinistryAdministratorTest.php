@@ -73,6 +73,26 @@ it('lists its own department\'s deactivated accounts, never another department\'
         ->assertJsonPath('data.status', UserStatus::Active->value);
 });
 
+it('unlocks its own department\'s accounts, a Principal Secretary included, and no others (TC-FR-AUTH-021-P)', function () {
+    $sdt = Ministry::factory()->create();
+    $other = Ministry::factory()->create();
+    $admin = twoTierMinistryAdministrator($sdt);
+    $locked = fn (User $user): User => tap($user, fn (User $account) => $account->forceFill(['status' => UserStatus::Locked, 'failed_login_attempts' => 5])->save());
+
+    $officer = $locked(twoTierUser('Ministry HQ Officer', $sdt));
+    $ps = $locked(twoTierUser('Ministry PS', $sdt));
+    $fellowAdministrator = $locked(twoTierMinistryAdministrator($sdt));
+    $foreignOfficer = $locked(twoTierUser('Ministry HQ Officer', $other));
+
+    $this->actingAs($admin)->postJson("/api/v1/users/{$officer->id}/unlock")->assertOk()->assertJsonPath('data.status', 'active');
+    $this->actingAs($admin)->postJson("/api/v1/users/{$ps->id}/unlock")->assertOk()->assertJsonPath('data.status', 'active');
+    $this->actingAs($admin)->postJson("/api/v1/users/{$fellowAdministrator->id}/unlock")->assertForbidden();
+    $this->actingAs($admin)->postJson("/api/v1/users/{$foreignOfficer->id}/unlock")->assertNotFound();
+
+    expect($fellowAdministrator->fresh()->status)->toBe(UserStatus::Locked);
+    expect($foreignOfficer->fresh()->status)->toBe(UserStatus::Locked);
+});
+
 it('creates an account pinned to its own department and signs the activation email (TC-FR-AUTH-021-B)', function () {
     Queue::fake();
     $sdt = Ministry::factory()->create();

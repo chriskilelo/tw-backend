@@ -24,7 +24,7 @@ use App\Services\AdministrationService;
 class UserPolicy extends BasePolicy
 {
     protected const array MINISTRY_ADMINISTRATION_ABILITIES = [
-        'viewAny', 'view', 'create', 'update', 'deactivate', 'reactivate', 'resendActivation', 'viewDashboard', 'managePortfolio',
+        'viewAny', 'view', 'create', 'update', 'deactivate', 'reactivate', 'unlock', 'resendActivation', 'viewDashboard', 'managePortfolio',
     ];
 
     public function viewAny(User $user): bool
@@ -62,6 +62,16 @@ class UserPolicy extends BasePolicy
     }
 
     public function reactivate(User $user, User $model): bool
+    {
+        return $this->canManageAccount($user, $model);
+    }
+
+    /**
+     * FR-AUTH-009 AC2: restore a locked account. Unlike deactivation, it
+     * changes no seat, so a Ministry Administrator may unlock its
+     * department's Principal Secretary without an approval request.
+     */
+    public function unlock(User $user, User $model): bool
     {
         return $this->canManageAccount($user, $model);
     }

@@ -81,6 +81,7 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('/{user}', [UserController::class, 'update']);
             Route::post('/{user}/deactivate', [UserController::class, 'deactivate']);
             Route::post('/{user}/reactivate', [UserController::class, 'reactivate']);
+            Route::post('/{user}/unlock', [UserController::class, 'unlock']);
             Route::post('/{user}/resend-activation', [UserController::class, 'resendActivation']);
 
             // FR-SDT-012: an HQ Trade Officer's portfolio, configured by the

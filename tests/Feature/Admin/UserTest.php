@@ -2,6 +2,7 @@
 
 use App\Enums\UserStatus;
 use App\Jobs\SendAccountActivationEmail;
+use App\Models\AuditLog;
 use App\Models\Mission;
 use App\Models\Role;
 use App\Models\User;
@@ -96,6 +97,42 @@ it('keeps a deactivated account in the directory, under its own status filter (T
     expect(collect($deactivated->json('data'))->pluck('id')->all())->toBe([$user->id]);
     expect($deactivated->json('meta.total'))->toBe(1);
 });
+
+it('unlocks a locked account, restoring sign-in with the current password (TC-FR-AUTH-009-E)', function () {
+    $admin = systemAdministrator();
+    $role = Role::factory()->create(['name' => 'Ministry Attache', 'layer' => '2', 'scope' => 'mission']);
+    $user = User::factory()->create([
+        'role_id' => $role->id,
+        'email' => 'attache@example.test',
+        'password' => Hash::make('CorrectHorse1'),
+        'status' => UserStatus::Locked,
+        'failed_login_attempts' => 5,
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson("/api/v1/users/{$user->id}/unlock")
+        ->assertOk()
+        ->assertJsonPath('data.status', UserStatus::Active->value);
+
+    expect($user->fresh()->failed_login_attempts)->toBe(0);
+    expect(AuditLog::where('action', 'user.unlocked')->where('affected_entity_id', $user->id)->where('user_id', $admin->id)->count())->toBe(1);
+
+    auth()->guard('web')->logout();
+    $this->postJson('/api/v1/login', ['email' => 'attache@example.test', 'password' => 'CorrectHorse1'])->assertOk();
+});
+
+it('unlocks only a locked account (TC-FR-AUTH-009-F)', function (UserStatus $status) {
+    $admin = systemAdministrator();
+    $role = Role::factory()->create(['name' => 'Ministry Attache', 'layer' => '2', 'scope' => 'mission']);
+    $user = User::factory()->create(['role_id' => $role->id, 'status' => $status]);
+
+    $this->actingAs($admin)
+        ->postJson("/api/v1/users/{$user->id}/unlock")
+        ->assertStatus(422)
+        ->assertJsonPath('errors.0', 'Only a locked account can be unlocked.');
+
+    expect($user->fresh()->status)->toBe($status);
+})->with([UserStatus::Active, UserStatus::ActivationPending, UserStatus::Deactivated]);
 
 it('deactivates a user without deleting the account (TC-FR-AUTH-004)', function () {
     $admin = systemAdministrator();

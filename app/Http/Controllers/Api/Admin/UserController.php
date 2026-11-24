@@ -232,6 +232,30 @@ class UserController extends Controller
         return $this->respondWithData(new UserResource($user->fresh(self::RELATIONS)));
     }
 
+    /**
+     * FR-AUTH-009 AC2: a locked account returns to Active with its current
+     * password and a cleared failure count. The person may also unlock it
+     * themselves by resetting their password.
+     */
+    public function unlock(Request $request, User $user): JsonResponse
+    {
+        $this->abortUnlessWithinDepartment($request->user(), $user);
+        Gate::authorize('unlock', $user);
+
+        if ($user->status !== UserStatus::Locked) {
+            return $this->respondWithErrors(['Only a locked account can be unlocked.'], 422);
+        }
+
+        $user->forceFill([
+            'status' => UserStatus::Active,
+            'failed_login_attempts' => 0,
+        ])->save();
+
+        $this->auditService->record($request->user(), 'user.unlocked', User::class, $user->id, null, $request->ip(), $user->ministry_id);
+
+        return $this->respondWithData(new UserResource($user->fresh(self::RELATIONS)));
+    }
+
     public function resendActivation(Request $request, User $user): JsonResponse
     {
         $this->abortUnlessWithinDepartment($request->user(), $user);
