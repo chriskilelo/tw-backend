@@ -55,8 +55,8 @@ final class DirectiveWorld
             $ministry,
             $mission,
             $otherMission,
-            self::user('Ministry Attache', $ministry, $mission, ['full_name' => 'Amina Attache']),
-            self::user('Ministry Attache', $ministry, $otherMission, ['full_name' => 'Brian Attache']),
+            self::post(self::user('Ministry Attache', $ministry, $mission, ['full_name' => 'Amina Attache']), $ministry, $mission),
+            self::post(self::user('Ministry Attache', $ministry, $otherMission, ['full_name' => 'Brian Attache']), $ministry, $otherMission),
             self::user('Ministry HQ Officer', $ministry, null, ['full_name' => 'Carol Officer']),
             self::user('Ministry HQ Officer', $ministry, null, ['full_name' => 'David Officer']),
             self::user('Ministry PS', $ministry, null, ['full_name' => 'Esther PS']),
@@ -85,6 +85,20 @@ final class DirectiveWorld
         MissionMinistryLink::factory()->create(['mission_id' => $mission->id, 'ministry_id' => $ministry->id]);
 
         return $mission;
+    }
+
+    /**
+     * Posts $attache as the department's attache at $mission (BR-004): the
+     * only attache a directive to that mission may target (ISS-022).
+     */
+    public static function post(User $attache, Ministry $ministry, Mission $mission): User
+    {
+        MissionMinistryLink::query()
+            ->where('mission_id', $mission->id)
+            ->where('ministry_id', $ministry->id)
+            ->update(['active_attache_user_id' => $attache->id]);
+
+        return $attache;
     }
 
     /**

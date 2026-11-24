@@ -6,20 +6,23 @@ use App\Http\Requests\Api\FormRequest;
 use App\Models\Directive;
 use App\Models\Mission;
 use App\Models\MissionMinistryLink;
+use App\Models\User;
 use App\Services\DirectiveService;
 use Closure;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
  * FR-DIR-002, FR-DIR-003, BR-018: mission_id and target_user_id are
  * captured only here, at creation, and are immutable afterwards.
  *
- * The mission must be active and linked to the issuer's ministry, and the
- * target must be an active Ministry Attache of the issuer's ministry posted
- * at that mission. Accepting any existing user would leak the directive
- * (via the issued notification) to another department. A target that does
- * not exist and one in another department get the same message, so the
- * endpoint confirms nothing about other departments' accounts.
+ * The mission must be active, linked to the issuer's ministry and not
+ * vacant, and the target must be the attache posted there for that ministry
+ * (BR-004, ISS-022): an active Ministry Attache of the issuer's ministry.
+ * Accepting any existing user would leak the directive (via the issued
+ * notification) to another department. A target that does not exist and
+ * one in another department get the same message, so the endpoint confirms
+ * nothing about other departments' accounts.
  *
  * authorize() runs DirectivePolicy::create() first, so a role that may not
  * issue directives gets 403 before any of these ministry-dependent rules
@@ -27,6 +30,11 @@ use Illuminate\Support\Str;
  */
 class StoreDirectiveRequest extends FormRequest
 {
+    /**
+     * @var Collection<string, User>|null
+     */
+    private ?Collection $postedAttachesByMission = null;
+
     public function authorize(): bool
     {
         return $this->user()?->can('create', Directive::class) ?? false;
@@ -76,6 +84,12 @@ class StoreDirectiveRequest extends FormRequest
 
         if ($ministryId === null || ! MissionMinistryLink::query()->where('mission_id', $value)->where('ministry_id', $ministryId)->exists()) {
             $fail('The selected mission is not linked to your ministry.');
+
+            return;
+        }
+
+        if (! $this->postedAttaches()->has($value)) {
+            $fail('No attache is posted at the selected mission, so it cannot receive a directive.');
         }
     }
 
@@ -95,8 +109,36 @@ class StoreDirectiveRequest extends FormRequest
 
         $missionId = $this->input('mission_id');
 
-        if (is_string($missionId) && Str::isUuid($missionId) && $attache->mission_id !== $missionId) {
-            $fail('The selected attache is not posted at the selected mission.');
+        if (! is_string($missionId) || ! Str::isUuid($missionId)) {
+            return;
         }
+
+        if ($attache->mission_id !== $missionId) {
+            $fail('The selected attache is not posted at the selected mission.');
+
+            return;
+        }
+
+        // A vacant post is reported once, on mission_id.
+        $posted = $this->postedAttaches()->get($missionId);
+
+        if ($posted !== null && $posted->id !== $attache->id) {
+            $fail('Only the attache posted at the selected mission can receive a directive.');
+        }
+    }
+
+    /**
+     * The issuer's ministry's posted attaches, keyed by mission id; read
+     * once per request.
+     *
+     * @return Collection<string, User>
+     */
+    private function postedAttaches(): Collection
+    {
+        $ministryId = $this->user()?->ministry_id;
+
+        return $this->postedAttachesByMission ??= $ministryId === null
+            ? collect()
+            : app(DirectiveService::class)->postedAttaches($ministryId);
     }
 }

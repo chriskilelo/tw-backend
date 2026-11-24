@@ -58,9 +58,9 @@ it('lets a Ministry HQ Officer issue a directive and notifies the target attache
 
     $ministry = Ministry::factory()->create();
     $mission = Mission::factory()->create();
-    MissionMinistryLink::factory()->create(['mission_id' => $mission->id, 'ministry_id' => $ministry->id]);
     $officer = directiveHqOfficer($ministry);
     $attache = directiveMinistryAttache($ministry, $mission);
+    MissionMinistryLink::factory()->create(['mission_id' => $mission->id, 'ministry_id' => $ministry->id, 'active_attache_user_id' => $attache->id]);
 
     $response = $this->actingAs($officer)->postJson('/api/v1/directives', [
         'mission_id' => $mission->id,

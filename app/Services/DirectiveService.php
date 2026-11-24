@@ -393,8 +393,9 @@ class DirectiveService
 
     /**
      * GET /directives/assignees: the missions linked to the actor's ministry
-     * (active only) and the active Ministry Attaches of that ministry posted
-     * at each. A mission with no attache is still listed, with no attaches.
+     * (active only) and the attache posted at each for that ministry
+     * (BR-004). A vacant post is still listed, with no attaches, so the form
+     * can show it as unavailable (ISS-022).
      *
      * @return array<int, array{id: string, name: string, city: string, host_country: string, attaches: array<int, array{id: string, full_name: string}>}>
      */
@@ -410,22 +411,43 @@ class DirectiveService
             ->orderBy('name')
             ->get(['id', 'name', 'city', 'host_country']);
 
-        $attachesByMission = $this->eligibleAttaches($actor->ministry_id)
-            ->whereIn('mission_id', $missions->pluck('id'))
-            ->orderBy('full_name')
-            ->get(['id', 'full_name', 'mission_id'])
-            ->groupBy('mission_id');
+        $posted = $this->postedAttaches($actor->ministry_id);
 
         return $missions->map(fn (Mission $mission): array => [
             'id' => $mission->id,
             'name' => $mission->name,
             'city' => $mission->city,
             'host_country' => $mission->host_country,
-            'attaches' => $attachesByMission->get($mission->id, collect())
-                ->map(fn (User $user): array => ['id' => $user->id, 'full_name' => $user->full_name])
-                ->values()
-                ->all(),
+            'attaches' => $posted->has($mission->id)
+                ? [['id' => $posted[$mission->id]->id, 'full_name' => $posted[$mission->id]->full_name]]
+                : [],
         ])->all();
+    }
+
+    /**
+     * FR-DIR-002, BR-004: the attache posted at each of a ministry's missions
+     * (mission_ministry_links.active_attache_user_id), keyed by mission id.
+     * A post is vacant, and absent here, when nobody is posted or the posted
+     * account is no longer an active Ministry Attache of the ministry at that
+     * mission. These are the only valid directive targets.
+     *
+     * @return Collection<string, User>
+     */
+    public function postedAttaches(string $ministryId): Collection
+    {
+        $postings = MissionMinistryLink::query()
+            ->where('ministry_id', $ministryId)
+            ->whereNotNull('active_attache_user_id')
+            ->pluck('active_attache_user_id', 'mission_id');
+
+        $attaches = $this->eligibleAttaches($ministryId)
+            ->whereIn('id', $postings->values())
+            ->get(['id', 'full_name', 'mission_id'])
+            ->keyBy('id');
+
+        return $postings
+            ->map(fn (string $userId, string $missionId): ?User => ($attache = $attaches->get($userId)) !== null && $attache->mission_id === $missionId ? $attache : null)
+            ->filter();
     }
 
     /**

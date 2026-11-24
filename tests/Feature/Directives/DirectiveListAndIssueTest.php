@@ -88,6 +88,16 @@ it('rejects an invalid issue request with a clear per-field message (TC-FR-DIR-0
         return $w->issueBody();
     }, 'not an active Ministry Attache in your ministry'],
     'target posted at another mission' => [fn (DirectiveWorld $w) => $w->issueBody(['target_user_id' => $w->otherAttache->id]), 'not posted at the selected mission'],
+    'mission whose post is vacant (ISS-022)' => [function (DirectiveWorld $w) {
+        $vacant = DirectiveWorld::linkedMission($w->ministry, ['name' => 'Cairo']);
+        $attache = DirectiveWorld::user('Ministry Attache', $w->ministry, $vacant);
+
+        return $w->issueBody(['mission_id' => $vacant->id, 'target_user_id' => $attache->id]);
+    }, 'No attache is posted at the selected mission'],
+    'an attache at the mission who is not the one posted (ISS-022)' => [
+        fn (DirectiveWorld $w) => $w->issueBody(['target_user_id' => DirectiveWorld::user('Ministry Attache', $w->ministry, $w->mission)->id]),
+        'Only the attache posted at the selected mission can receive a directive',
+    ],
     'no description' => [fn (DirectiveWorld $w) => $w->issueBody(['description' => '']), 'Describe what the directive asks'],
     'description too long' => [fn (DirectiveWorld $w) => $w->issueBody(['description' => str_repeat('d', 5001)]), '5000 characters'],
     'type too long' => [fn (DirectiveWorld $w) => $w->issueBody(['type_category' => str_repeat('t', 101)]), '100 characters'],
@@ -95,15 +105,18 @@ it('rejects an invalid issue request with a clear per-field message (TC-FR-DIR-0
     'date in the wrong format' => [fn (DirectiveWorld $w) => $w->issueBody(['target_completion_date' => '01/11/2026']), 'format YYYY-MM-DD'],
 ]);
 
-it('lists the ministry\'s active linked missions and their active attaches for the issue form (TC-FR-DIR-002-B)', function () {
+it('lists the ministry\'s active linked missions and only the attache posted at each for the issue form (TC-FR-DIR-002-B, ISS-022)', function () {
     $world = DirectiveWorld::create();
     $emptyMission = DirectiveWorld::linkedMission($world->ministry, ['name' => 'Cairo', 'city' => 'Cairo', 'host_country' => 'Egypt']);
     $closedMission = DirectiveWorld::linkedMission($world->ministry, ['name' => 'Zurich', 'active' => false]);
     DirectiveWorld::user('Ministry Attache', $world->ministry, $closedMission);
     Mission::factory()->create(['name' => 'Unlinked']);
-    $aaron = DirectiveWorld::user('Ministry Attache', $world->ministry, $world->mission, ['full_name' => 'Aaron Attache']);
+    // Another active attache at Berlin who is not the one posted there.
+    DirectiveWorld::user('Ministry Attache', $world->ministry, $world->mission, ['full_name' => 'Aaron Attache']);
     DirectiveWorld::user('Ministry Attache', $world->ministry, $world->mission, ['full_name' => 'Zed Deactivated', 'status' => UserStatus::Deactivated]);
     DirectiveWorld::user('Ministry HQ Officer', $world->ministry, $world->mission, ['full_name' => 'Hq At Mission']);
+    // An attache still at Cairo, but the post itself is vacant.
+    DirectiveWorld::user('Ministry Attache', $world->ministry, $emptyMission, ['full_name' => 'Cairo Unposted']);
     $foreign = DirectiveWorld::create();
     DirectiveWorld::user('Ministry Attache', $foreign->ministry, $world->mission, ['full_name' => 'Foreign Attache']);
 
@@ -111,7 +124,6 @@ it('lists the ministry\'s active linked missions and their active attaches for t
 
     expect(collect($data)->pluck('name')->all())->toBe(['Accra', 'Berlin', 'Cairo'])
         ->and(collect($data)->firstWhere('name', 'Berlin')['attaches'])->toBe([
-            ['id' => $aaron->id, 'full_name' => 'Aaron Attache'],
             ['id' => $world->attache->id, 'full_name' => 'Amina Attache'],
         ])
         ->and(collect($data)->firstWhere('name', 'Cairo'))->toBe([
