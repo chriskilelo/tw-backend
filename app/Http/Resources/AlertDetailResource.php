@@ -64,10 +64,15 @@ class AlertDetailResource extends JsonResource
                 ] : null,
                 'created_at' => $entry->created_at,
             ])),
+            // FR-ALERT-012: each version is the alert's content before an edit, and who made that edit.
             'versions' => $this->whenLoaded('versions', fn () => $this->versions->map(fn ($version) => [
                 'id' => $version->id,
-                'snapshot' => $version->snapshot,
+                'snapshot' => $version->content(),
                 'edited_by_user_id' => $version->edited_by_user_id,
+                'edited_by' => $version->relationLoaded('editedBy') && $version->editedBy ? [
+                    'id' => $version->editedBy->id,
+                    'full_name' => $version->editedBy->full_name,
+                ] : null,
                 'created_at' => $version->created_at,
             ])),
             'allowed_actions' => $this->allowedActions($request),

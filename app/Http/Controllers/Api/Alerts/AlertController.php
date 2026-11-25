@@ -82,7 +82,7 @@ class AlertController extends Controller
         $this->auditService->recordOversightAccess($request->user(), Alert::class, $alert->id, $alert->ministry_id, $request->ip());
 
         return $this->respondWithData(new AlertDetailResource(
-            $alert->load(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions'])
+            $alert->load(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions.editedBy'])
         ));
     }
 
@@ -93,7 +93,7 @@ class AlertController extends Controller
         $this->alertService->editAlert($alert, $request->validated(), $request->user());
 
         return $this->respondWithData(new AlertDetailResource(
-            $alert->fresh(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions'])
+            $alert->fresh(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions.editedBy'])
         ));
     }
 
@@ -162,7 +162,7 @@ class AlertController extends Controller
         $this->alertService->delegateAlert($alert, $request->input('delegate_user_ids'), $request->user());
 
         return $this->respondWithData(new AlertDetailResource(
-            $alert->fresh(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions'])
+            $alert->fresh(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions.editedBy'])
         ));
     }
 
@@ -173,7 +173,7 @@ class AlertController extends Controller
         $this->alertService->acknowledgeAlert($alert, $request->user());
 
         return $this->respondWithData(new AlertDetailResource(
-            $alert->fresh(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions'])
+            $alert->fresh(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions.editedBy'])
         ));
     }
 

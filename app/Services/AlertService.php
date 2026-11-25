@@ -66,11 +66,7 @@ class AlertService
                 'edited_by_user_id' => $editor->id,
             ]);
 
-            $alert->forceFill(array_intersect_key($data, array_flip([
-                'country', 'sector', 'product_category', 'product_description',
-                'intelligence_type', 'intelligence_source', 'urgency',
-                'confidence_rating', 'tags',
-            ])))->save();
+            $alert->forceFill(array_intersect_key($data, array_flip(AlertVersion::CONTENT_FIELDS)))->save();
         });
 
         $this->notifyPreviouslyInvolvedHqUsers($alert, $editor);

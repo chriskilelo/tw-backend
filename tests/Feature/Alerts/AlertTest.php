@@ -184,6 +184,52 @@ it('creates an alert_versions snapshot when the submitting attache edits an aler
     expect($version->snapshot['sector'])->toBe('Original Sector');
 });
 
+it('TC-FR-ALERT-012: returns each earlier version\'s content and who replaced it, without internal columns', function () {
+    $ministry = Ministry::factory()->create();
+    $mission = Mission::factory()->create();
+    $attache = alertMinistryAttache($ministry, $mission);
+    $alert = Alert::factory()->create([
+        'ministry_id' => $ministry->id,
+        'mission_id' => $mission->id,
+        'submitted_by_user_id' => $attache->id,
+        'product_description' => 'UK roaster seeks 20 tonnes of specialty coffee.',
+        'tags' => ['coffee', 'uk'],
+    ]);
+
+    $this->actingAs($attache)->patchJson("/api/v1/alerts/{$alert->id}", [
+        'product_description' => 'UK roaster now seeks 40 tonnes of specialty coffee.',
+    ])->assertOk();
+
+    $version = $this->actingAs($attache)->getJson("/api/v1/alerts/{$alert->id}")->assertOk()->json('data.versions.0');
+
+    expect($version['edited_by'])->toBe(['id' => $attache->id, 'full_name' => $attache->full_name])
+        ->and($version['snapshot']['product_description'])->toBe('UK roaster seeks 20 tonnes of specialty coffee.')
+        ->and($version['snapshot']['tags'])->toBe(['coffee', 'uk'])
+        ->and(array_keys($version['snapshot']))->toEqualCanonicalizing([
+            'country', 'sector', 'product_category', 'product_description', 'intelligence_type',
+            'intelligence_source', 'urgency', 'confidence_rating', 'tags',
+        ]);
+});
+
+it('TC-FR-ALERT-012-B: still names the editor of a version after their account is deactivated (BR-002)', function () {
+    $ministry = Ministry::factory()->create();
+    $mission = Mission::factory()->create();
+    $attache = alertMinistryAttache($ministry, $mission);
+    $ps = alertMinistryPs($ministry);
+    $alert = Alert::factory()->create([
+        'ministry_id' => $ministry->id,
+        'mission_id' => $mission->id,
+        'submitted_by_user_id' => $attache->id,
+    ]);
+    $this->actingAs($attache)->patchJson("/api/v1/alerts/{$alert->id}", ['sector' => 'Coffee'])->assertOk();
+
+    $attache->delete();
+
+    $this->actingAs($ps)->getJson("/api/v1/alerts/{$alert->id}")
+        ->assertOk()
+        ->assertJsonPath('data.versions.0.edited_by.full_name', $attache->full_name);
+});
+
 it('rejects a delete attempt on a submitted alert with 405 (TC-FR-ALERT-013)', function () {
     $ministry = Ministry::factory()->create();
     $mission = Mission::factory()->create();
