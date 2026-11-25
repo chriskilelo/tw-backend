@@ -188,6 +188,14 @@ class AlertService
         ]);
 
         $this->auditService->record($activator, 'designated_deputy.activated', 'ministry', $deputy->ministry_id, ['deputy_user_id' => $deputy->id], null, $deputy->ministry_id);
+
+        $ministryName = Ministry::query()->whereKey($deputy->ministry_id)->value('name');
+        $this->notificationService->notify(
+            $deputy,
+            'designated_deputy_activated',
+            "{$activator->full_name} made you the Designated Deputy for {$ministryName}. New alerts come to you instead of the PS until this ends.",
+            '/alerts',
+        );
     }
 
     /**
@@ -211,6 +219,16 @@ class AlertService
         ])->save();
 
         $this->auditService->record($activator, 'designated_deputy.deactivated', 'ministry', $ministry->id, ['deputy_user_id' => $previousDeputyId], null, $ministry->id);
+
+        $previousDeputy = $previousDeputyId !== null ? User::query()->find($previousDeputyId) : null;
+        if ($previousDeputy !== null) {
+            $this->notificationService->notify(
+                $previousDeputy,
+                'designated_deputy_deactivated',
+                "Your Designated Deputy role for {$ministry->name} has ended. New alerts go to the PS again.",
+                '/alerts',
+            );
+        }
     }
 
     /**

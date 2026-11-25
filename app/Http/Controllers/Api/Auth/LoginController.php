@@ -9,6 +9,7 @@ use App\Http\Middleware\EnforceIdleTimeout;
 use App\Http\Requests\Api\Auth\LoginRequest;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -22,7 +23,10 @@ class LoginController extends Controller
 {
     use ApiResponds;
 
-    public function __construct(private readonly AuditService $auditService) {}
+    public function __construct(
+        private readonly AuditService $auditService,
+        private readonly NotificationService $notificationService,
+    ) {}
 
     public function __invoke(LoginRequest $request): JsonResponse
     {
@@ -109,6 +113,7 @@ class LoginController extends Controller
     {
         $attempts = $user->failed_login_attempts + 1;
         $becomesLocked = $attempts >= 5;
+        $wasLocked = $user->status === UserStatus::Locked;
 
         $user->forceFill([
             'failed_login_attempts' => $attempts,
@@ -123,6 +128,16 @@ class LoginController extends Controller
             ['failed_login_attempts' => $attempts],
             $ip,
         );
+
+        // The owner hears about the lock once, as it happens: it may not be them signing in.
+        if ($becomesLocked && ! $wasLocked) {
+            $this->notificationService->notify(
+                $user,
+                'account_locked',
+                'Your TradeWatch account was locked after 5 failed sign-in attempts. To unlock it, reset your password with "Forgot your password?" on the sign-in page, or ask a System Administrator. If these attempts were not you, tell your administrator.',
+                '/forgot-password',
+            );
+        }
 
         return $becomesLocked;
     }

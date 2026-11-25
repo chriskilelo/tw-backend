@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Policies\BasePolicy;
 use App\Services\AdministrationService;
 use App\Services\AuditService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,7 @@ class UserController extends Controller
     public function __construct(
         private readonly AuditService $auditService,
         private readonly AdministrationService $administrationService,
+        private readonly NotificationService $notificationService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -252,6 +254,13 @@ class UserController extends Controller
         ])->save();
 
         $this->auditService->record($request->user(), 'user.unlocked', User::class, $user->id, null, $request->ip(), $user->ministry_id);
+
+        $this->notificationService->notify(
+            $user,
+            'account_unlocked',
+            "{$request->user()->full_name} unlocked your TradeWatch account. You can sign in with your current password.",
+            '/login',
+        );
 
         return $this->respondWithData(new UserResource($user->fresh(self::RELATIONS)));
     }

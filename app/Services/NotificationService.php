@@ -6,6 +6,7 @@ use App\Jobs\SendAlertRoutingNotification;
 use App\Jobs\SendDirectiveDueReminder;
 use App\Jobs\SendDirectiveIssuedNotification;
 use App\Jobs\SendDirectiveStaleReminder;
+use App\Jobs\SendNotificationEmail;
 use App\Jobs\SendReportDeadlineReminder;
 use App\Models\Notification;
 use App\Models\User;
@@ -35,6 +36,48 @@ class NotificationService
         'report_overdue' => SendReportDeadlineReminder::class,
     ];
 
+    /**
+     * Trigger types emailed through SendNotificationEmail, with their subject
+     * lines: events someone should hear about even when not signed in
+     * (an action waiting on them, or a change to their account or role).
+     * Routine updates (alert_acknowledged, alert_edited, directive_note_added)
+     * stay in the app only.
+     *
+     * @var array<string, string>
+     */
+    private const array TRIGGER_EMAIL_SUBJECTS = [
+        'report_submitted' => 'Your report was submitted — TradeWatch',
+        'report_received' => 'A quarterly report was submitted — TradeWatch',
+        'directive_status_changed' => 'A directive was updated — TradeWatch',
+        'directive_revised' => 'A directive was revised — TradeWatch',
+        'directive_follow_up' => 'HQ followed up on a directive — TradeWatch',
+        'alert_feedback_posted' => 'New feedback on an alert — TradeWatch',
+        'inquiry_hq_notified' => 'An inquiry was flagged for HQ — TradeWatch',
+        'approval_requested' => 'A PS change is waiting for your approval — TradeWatch',
+        'approval_decided' => 'Your PS change request was decided — TradeWatch',
+        'account_locked' => 'Your TradeWatch account is locked',
+        'account_unlocked' => 'Your TradeWatch account is unlocked',
+        'acting_ps_activated' => 'You are now Acting PS — TradeWatch',
+        'acting_ps_deactivated' => 'Your Acting PS assignment has ended — TradeWatch',
+        'designated_deputy_activated' => 'You are now the Designated Deputy — TradeWatch',
+        'designated_deputy_deactivated' => 'Your Designated Deputy role has ended — TradeWatch',
+    ];
+
+    /**
+     * Emails no one can opt out of: a lock on the account (it may not be the
+     * owner signing in) and a change to the authority someone holds.
+     *
+     * @var list<string>
+     */
+    private const array ALWAYS_EMAILED = [
+        'account_locked',
+        'account_unlocked',
+        'acting_ps_activated',
+        'acting_ps_deactivated',
+        'designated_deputy_activated',
+        'designated_deputy_deactivated',
+    ];
+
     public function notify(User $recipient, string $triggerType, string $message, ?string $link = null): void
     {
         Notification::create([
@@ -51,6 +94,10 @@ class NotificationService
 
     private function hasOptedOut(User $recipient, string $triggerType): bool
     {
+        if (in_array($triggerType, self::ALWAYS_EMAILED, true)) {
+            return false;
+        }
+
         return ($recipient->email_notification_preferences[$triggerType] ?? true) === false;
     }
 
@@ -58,10 +105,16 @@ class NotificationService
     {
         $jobClass = self::TRIGGER_MAIL_JOBS[$triggerType] ?? null;
 
-        if ($jobClass === null) {
+        if ($jobClass !== null) {
+            $jobClass::dispatch($recipient->email, $message, $link);
+
             return;
         }
 
-        $jobClass::dispatch($recipient->email, $message, $link);
+        $subject = self::TRIGGER_EMAIL_SUBJECTS[$triggerType] ?? null;
+
+        if ($subject !== null) {
+            SendNotificationEmail::dispatch($recipient->email, $subject, $message, $link);
+        }
     }
 }

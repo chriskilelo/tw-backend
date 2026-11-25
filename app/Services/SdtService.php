@@ -38,7 +38,10 @@ class SdtService
     /** How many items each PS dashboard list shows; the counts cover the rest. */
     private const DASHBOARD_LIST_LIMIT = 10;
 
-    public function __construct(private readonly AuditService $auditService) {}
+    public function __construct(
+        private readonly AuditService $auditService,
+        private readonly NotificationService $notificationService,
+    ) {}
 
     /**
      * FR-SDT-001: consolidated PS dashboard — unacknowledged alerts,
@@ -132,6 +135,13 @@ class SdtService
             null,
             $ministry->id,
         );
+
+        $this->notificationService->notify(
+            $target,
+            'acting_ps_activated',
+            "{$activator->full_name} made you Acting PS of {$ministry->name}. You have the PS's dashboards and authority until the assignment ends.",
+            '/sdt/ps-dashboard',
+        );
     }
 
     /**
@@ -170,6 +180,13 @@ class SdtService
             ['reverted_user_id' => $target->id],
             null,
             $ministry->id,
+        );
+
+        $this->notificationService->notify(
+            $target,
+            'acting_ps_deactivated',
+            "Your Acting PS assignment for {$ministry->name} has ended, and you are back in your own role.",
+            '/dashboard',
         );
     }
 

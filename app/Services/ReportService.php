@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\PeriodicReportStatus;
 use App\Enums\SectionType;
+use App\Enums\UserStatus;
 use App\Models\AuditLog;
 use App\Models\MasterDataEntry;
 use App\Models\Mission;
@@ -14,6 +15,7 @@ use App\Models\ReportSection;
 use App\Models\ReportTemplateSection;
 use App\Models\User;
 use App\Policies\ReportPolicy;
+use App\Support\HqPortfolio;
 use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\QueryException;
@@ -919,9 +921,37 @@ class ReportService
                 "Your {$submitted->reporting_period_label} report was submitted {$timeliness}.",
                 "/reports/{$submitted->id}",
             );
+
+            $this->notifyReportReceived($submitted, $attache, $timeliness);
         }
 
         return $submitted;
+    }
+
+    /**
+     * Tells HQ a report has arrived: the department's PS, Acting PS and
+     * Directors, and the HQ officers whose portfolio covers the mission
+     * (FR-SDT-012). Active accounts of the report's own department only.
+     */
+    private function notifyReportReceived(PeriodicReport $report, User $attache, string $timeliness): void
+    {
+        $report->loadMissing('mission');
+        $mission = $report->mission;
+
+        $recipients = User::query()
+            ->where('ministry_id', $report->ministry_id)
+            ->where('status', UserStatus::Active->value)
+            ->whereHas('role', fn ($query) => $query->whereIn('name', ['Ministry PS', 'Acting PS', 'Ministry HQ Director', 'Ministry HQ Officer']))
+            ->with('role')
+            ->get()
+            ->filter(fn (User $user): bool => $user->role?->name !== 'Ministry HQ Officer'
+                || ($mission !== null && HqPortfolio::forUser($user)->coversMission($mission->id, $mission->host_country)));
+
+        $message = "{$attache->full_name} submitted the {$mission?->name} report for {$report->reporting_period_label}, {$timeliness}.";
+
+        foreach ($recipients as $recipient) {
+            $this->notificationService->notify($recipient, 'report_received', $message, "/reports/{$report->id}");
+        }
     }
 
     /**
