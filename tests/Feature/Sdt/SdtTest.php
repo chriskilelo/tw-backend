@@ -78,6 +78,32 @@ it('lets a Ministry PS access the dashboard (TC-FR-SDT-001)', function () {
         ->and($response->json('data.directive_summary_this_week.total'))->toBe(1);
 });
 
+it('TC-FR-SDT-001-B: lists the pending inquiries and this week\'s directives, not only their counts (ISS-014)', function () {
+    $ministry = Ministry::factory()->create();
+    $mission = Mission::factory()->create(['name' => 'Berlin', 'host_country' => 'Germany']);
+    $ps = ministryPs($ministry);
+
+    $pending = Inquiry::factory()->create(['ministry_id' => $ministry->id, 'mission_id' => $mission->id, 'status' => InquiryStatus::PendingExternalResponse->value, 'inquirer_name' => 'Private Person']);
+    Inquiry::factory()->create(['ministry_id' => $ministry->id, 'mission_id' => $mission->id, 'status' => InquiryStatus::Closed->value]);
+    $directive = Directive::factory()->create(['ministry_id' => $ministry->id, 'mission_id' => $mission->id, 'description' => 'Brief HQ on the Berlin fair.']);
+
+    $data = $this->actingAs($ps)->getJson('/api/v1/sdt/dashboard')->assertOk()->json('data');
+
+    expect($data['pending_inquiries'])->toHaveCount(1)
+        ->and($data['pending_inquiries'][0])->toMatchArray([
+            'id' => $pending->id,
+            'reference_number' => $pending->reference_number,
+            'status' => 'pending_external_response',
+            'mission' => ['id' => $mission->id, 'name' => 'Berlin', 'host_country' => 'Germany'],
+        ])
+        ->and($data['pending_inquiries'][0])->not->toHaveKey('inquirer_name')
+        ->and($data['directive_summary_this_week']['directives'][0])->toMatchArray([
+            'id' => $directive->id,
+            'description' => 'Brief HQ on the Berlin fair.',
+            'mission' => ['id' => $mission->id, 'name' => 'Berlin', 'host_country' => 'Germany'],
+        ]);
+});
+
 it('rejects a Ministry HQ Officer from the PS dashboard (TC-FR-SDT-001)', function () {
     $ministry = Ministry::factory()->create();
     $officer = ministryHqOfficer($ministry);

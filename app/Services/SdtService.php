@@ -8,6 +8,7 @@ use App\Models\Alert;
 use App\Models\Directive;
 use App\Models\Inquiry;
 use App\Models\Ministry;
+use App\Models\Mission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -27,6 +28,16 @@ use InvalidArgumentException;
  */
 class SdtService
 {
+    /** @var list<string> Inquiries waiting on the department: received, in progress or awaiting an outside reply. */
+    private const PENDING_INQUIRY_STATUSES = [
+        InquiryStatus::Received->value,
+        InquiryStatus::InProgress->value,
+        InquiryStatus::PendingExternalResponse->value,
+    ];
+
+    /** How many items each PS dashboard list shows; the counts cover the rest. */
+    private const DASHBOARD_LIST_LIMIT = 10;
+
     public function __construct(private readonly AuditService $auditService) {}
 
     /**
@@ -37,19 +48,33 @@ class SdtService
      */
     public function psDashboard(): array
     {
+        $pending = Inquiry::query()->whereIn('status', self::PENDING_INQUIRY_STATUSES);
+
         return [
             'unacknowledged_alerts_count' => Alert::query()
                 ->where('status', '!=', AlertStatus::Acknowledged->value)
                 ->count(),
-            'pending_inquiries_count' => Inquiry::query()
-                ->whereIn('status', [
-                    InquiryStatus::Received->value,
-                    InquiryStatus::InProgress->value,
-                    InquiryStatus::PendingExternalResponse->value,
-                ])
-                ->count(),
+            'pending_inquiries_count' => (clone $pending)->count(),
+            // ISS-014: the items themselves, not only the count. No inquirer details (LEG-001).
+            'pending_inquiries' => $pending->with('mission')->latest()->limit(self::DASHBOARD_LIST_LIMIT)->get()
+                ->map(fn (Inquiry $inquiry): array => [
+                    'id' => $inquiry->id,
+                    'reference_number' => $inquiry->reference_number,
+                    'category' => $inquiry->category,
+                    'status' => $inquiry->status->value,
+                    'mission' => $this->missionRef($inquiry->mission),
+                    'created_at' => $inquiry->created_at?->toIso8601String(),
+                ])->all(),
             'directive_summary_this_week' => $this->directiveSummaryForWeek(),
         ];
+    }
+
+    /**
+     * @return array{id: string, name: string, host_country: string}|null
+     */
+    private function missionRef(?Mission $mission): ?array
+    {
+        return $mission === null ? null : ['id' => $mission->id, 'name' => $mission->name, 'host_country' => $mission->host_country];
     }
 
     /**
@@ -159,13 +184,22 @@ class SdtService
         $start = Carbon::now()->startOfWeek();
         $end = Carbon::now()->endOfWeek();
 
-        $directives = Directive::query()->whereBetween('created_at', [$start, $end])->get();
+        $directives = Directive::query()->with('mission')->whereBetween('created_at', [$start, $end])->latest()->get();
 
         return [
             'period_start' => $start->toDateString(),
             'period_end' => $end->toDateString(),
             'total' => $directives->count(),
             'by_status' => $directives->groupBy(fn (Directive $directive) => $directive->status->value)->map->count(),
+            'directives' => $directives->take(self::DASHBOARD_LIST_LIMIT)
+                ->map(fn (Directive $directive): array => [
+                    'id' => $directive->id,
+                    'description' => $directive->description,
+                    'status' => $directive->status->value,
+                    'mission' => $this->missionRef($directive->mission),
+                    'target_completion_date' => $directive->target_completion_date?->toDateString(),
+                    'created_at' => $directive->created_at?->toIso8601String(),
+                ])->values()->all(),
         ];
     }
 }
