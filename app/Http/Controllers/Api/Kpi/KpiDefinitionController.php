@@ -49,7 +49,7 @@ class KpiDefinitionController extends Controller
     {
         Gate::authorize('manageDefinitions', KpiDefinition::class);
 
-        $kpiDefinition->fill($request->validated())->save();
+        $kpiDefinition->fill($request->changes())->save();
 
         return $this->respondWithData(new KpiDefinitionResource($kpiDefinition->fresh()));
     }

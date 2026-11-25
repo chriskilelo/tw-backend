@@ -186,7 +186,7 @@ class ConfigController extends Controller
         Gate::authorize('manageDefinitions', KpiDefinition::class);
         $this->abortUnlessOwnDepartment($request, $kpiDefinition->ministry_id);
 
-        $kpiDefinition->fill($request->validated())->save();
+        $kpiDefinition->fill($request->changes())->save();
 
         return $this->respondWithData(new KpiDefinitionResource($kpiDefinition->fresh()));
     }
