@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\EmbedsCrest;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -15,7 +16,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class PasswordResetMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use EmbedsCrest, Queueable, SerializesModels;
 
     public function __construct(public readonly string $email, public readonly string $token) {}
 

@@ -69,6 +69,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Organisation
+    |--------------------------------------------------------------------------
+    |
+    | The organisation TradeWatch runs for, named in every email's header,
+    | sign-off and footer.
+    |
+    */
+
+    'organisation' => env('APP_ORGANISATION', 'State Department for Trade'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

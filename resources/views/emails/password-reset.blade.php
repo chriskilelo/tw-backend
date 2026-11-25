@@ -9,6 +9,7 @@ Reset Password
 
 This link expires in {{ $expiresInMinutes }} minutes. If you did not request a password reset, no further action is required.
 
-Thanks,<br>
-{{ config('app.name') }}
+Regards,<br>
+{{ config('app.name') }}<br>
+{{ config('app.organisation') }}
 </x-mail::message>

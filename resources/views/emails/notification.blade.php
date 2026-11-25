@@ -7,6 +7,7 @@ View in TradeWatch
 </x-mail::button>
 @endif
 
-Thanks,<br>
-{{ config('app.name') }}
+Regards,<br>
+{{ config('app.name') }}<br>
+{{ config('app.organisation') }}
 </x-mail::message>
