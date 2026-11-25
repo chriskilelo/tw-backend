@@ -358,6 +358,35 @@ it('totals each KPI across the department and ranks missions weakest first (TC-F
         ->and(collect($response->json('data.missions_available'))->pluck('id')->all())->not->toContain($closed->id)->not->toContain($foreign->id);
 });
 
+it('TC-FR-KPI-012-C: the department view gives every mission\'s report status per quarter (ISS-019)', function () {
+    $ministry = Ministry::factory()->create();
+    $london = perfPosting($ministry, 'London');
+    $dubai = perfPosting($ministry, 'Dubai');
+    $director = perfUser('Ministry HQ Director', $ministry);
+    $hrmd = perfUser('HRM&D Officer', $ministry);
+    perfKpi($ministry, 'Agreements');
+    PeriodicReport::factory()->create([
+        'ministry_id' => $ministry->id, 'mission_id' => $london->id, 'reporting_period_label' => 'Q3 2026',
+        'period_start_date' => '2026-01-01', 'period_end_date' => '2026-03-31',
+        'status' => 'submitted', 'submitted_at' => '2026-04-10 09:00:00', 'is_late' => false,
+    ]);
+
+    $missions = collect($this->actingAs($director)->getJson('/api/v1/kpi-dashboard?period=H2+2026')->assertOk()->json('data.missions'))->keyBy('mission_name');
+    $london = collect($missions['London']['compliance'])->keyBy('label');
+    $dubai = collect($missions['Dubai']['compliance'])->keyBy('label');
+
+    expect($london['Q3 2026']['status'])->toBe('submitted_on_time')
+        ->and($london['Q3 2026']['report_id'])->not->toBeNull()
+        ->and($london['Q4 2026']['status'])->toBe('not_started')
+        ->and($dubai['Q3 2026']['status'])->toBe('not_started')
+        ->and($dubai['Q3 2026']['is_overdue'])->toBeTrue();
+
+    // HRM&D cannot open reports (FR-SDT-018), so its board carries no links.
+    $hrmdLondon = collect($this->actingAs($hrmd)->getJson('/api/v1/kpi-dashboard?period=H2+2026')->assertOk()->json('data.missions'))
+        ->firstWhere('mission_name', 'London');
+    expect(collect($hrmdLondon['compliance'])->firstWhere('label', 'Q3 2026')['report_id'])->toBeNull();
+});
+
 it('lists the mission\'s report compliance per quarter, linking only submitted reports (TC-FR-KPI-012-B)', function () {
     $ministry = Ministry::factory()->create();
     $london = perfPosting($ministry, 'London');

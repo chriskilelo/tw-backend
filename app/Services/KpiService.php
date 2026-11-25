@@ -809,7 +809,8 @@ class KpiService
      * it tracks with target, actual, status, the previous period, a quarterly
      * trend and the mission's report compliance (FR-KPI-012). Without one:
      * the department total for each KPI, how its missions are spread across
-     * the statuses, and the missions ranked weakest first.
+     * the statuses, and the missions ranked weakest first, each with its
+     * report compliance per quarter (ISS-019).
      *
      * @return array<string, mixed>
      */
@@ -879,6 +880,7 @@ class KpiService
             ->all();
 
         $allCells = collect($cells)->flatMap(fn (array $missionCells): array => array_values($missionCells))->all();
+        $compliance = $this->reportComplianceByMission($ministryId, $missions, $period, $today, $withReportLinks);
 
         return [
             ...$base,
@@ -892,6 +894,7 @@ class KpiService
                     'city' => $row->city,
                     'host_country' => $row->host_country,
                     ...$this->performance->summarise(array_values($cells[$row->id])),
+                    'compliance' => $compliance[$row->id],
                 ])
                 ->sortBy(fn (array $row): float => $row['score'] ?? 2.0)
                 ->values()
@@ -989,7 +992,8 @@ class KpiService
             throw new InvalidArgumentException('That mission is not an active posting of your department.');
         }
 
-        $missionModels = Mission::query()->whereIn('id', $missions->pluck('mission_id'))->get()->keyBy('id');
+        $missionModels = Mission::query()->whereIn('id', $missions->pluck('mission_id'))->get();
+        $compliance = $this->reportComplianceByMission($ministryId, $missionModels, $period, $today, false);
 
         return [
             'ministry_id' => $ministryId,
@@ -1002,7 +1006,7 @@ class KpiService
             'missions' => $missions
                 ->map(fn (array $row): array => [
                     ...$row,
-                    'compliance' => $this->reportCompliance($ministryId, $missionModels[$row['mission_id']], $period, $today, false),
+                    'compliance' => $compliance[$row['mission_id']],
                 ])
                 ->values()
                 ->all(),
@@ -1193,30 +1197,43 @@ class KpiService
      */
     private function reportCompliance(string $ministryId, Mission $mission, KpiPeriod $period, CarbonInterface $today, bool $withReportLinks): array
     {
+        return $this->reportComplianceByMission($ministryId, collect([$mission]), $period, $today, $withReportLinks)[$mission->id];
+    }
+
+    /**
+     * reportCompliance() for many missions, from one query.
+     *
+     * @param  Collection<int, Mission>  $missions
+     * @return array<string, array<int, array<string, mixed>>> keyed by mission id
+     */
+    private function reportComplianceByMission(string $ministryId, Collection $missions, KpiPeriod $period, CarbonInterface $today, bool $withReportLinks): array
+    {
         $reports = PeriodicReport::query()
             ->withoutGlobalScopes()
             ->where('ministry_id', $ministryId)
-            ->where('mission_id', $mission->id)
+            ->whereIn('mission_id', $missions->pluck('id'))
             ->whereIn('period_start_date', $period->quarterStarts())
             ->get()
-            ->keyBy(fn (PeriodicReport $report): string => $report->period_start_date->toDateString());
+            ->keyBy(fn (PeriodicReport $report): string => $report->mission_id.'|'.$report->period_start_date->toDateString());
 
-        return array_map(function (array $quarter) use ($reports, $today, $withReportLinks): array {
-            $report = $reports->get($quarter['start']->toDateString());
-            $deadline = PeriodicReport::deadlineForPeriodEnd(\Illuminate\Support\Carbon::instance($quarter['end']));
-            $due = $quarter['end']->toDateString() < $today->toDateString();
+        return $missions->mapWithKeys(fn (Mission $mission): array => [
+            $mission->id => array_map(function (array $quarter) use ($reports, $mission, $today, $withReportLinks): array {
+                $report = $reports->get($mission->id.'|'.$quarter['start']->toDateString());
+                $deadline = PeriodicReport::deadlineForPeriodEnd(\Illuminate\Support\Carbon::instance($quarter['end']));
+                $due = $quarter['end']->toDateString() < $today->toDateString();
 
-            return [
-                'label' => $quarter['label'],
-                'start' => $quarter['start']->toDateString(),
-                'end' => $quarter['end']->toDateString(),
-                'deadline' => $deadline->toDateString(),
-                'status' => $report !== null ? $report->complianceStatus() : ($due ? PeriodicReport::COMPLIANCE_NOT_STARTED : 'not_due'),
-                'is_overdue' => $report !== null ? $report->isOverdue() : ($due && $deadline->lessThan($today)),
-                'submitted_at' => $report?->submitted_at?->toIso8601String(),
-                'report_id' => $withReportLinks && $report?->isSubmitted() ? $report->id : null,
-            ];
-        }, $period->quarters);
+                return [
+                    'label' => $quarter['label'],
+                    'start' => $quarter['start']->toDateString(),
+                    'end' => $quarter['end']->toDateString(),
+                    'deadline' => $deadline->toDateString(),
+                    'status' => $report !== null ? $report->complianceStatus() : ($due ? PeriodicReport::COMPLIANCE_NOT_STARTED : 'not_due'),
+                    'is_overdue' => $report !== null ? $report->isOverdue() : ($due && $deadline->lessThan($today)),
+                    'submitted_at' => $report?->submitted_at?->toIso8601String(),
+                    'report_id' => $withReportLinks && $report?->isSubmitted() ? $report->id : null,
+                ];
+            }, $period->quarters),
+        ])->all();
     }
 
     /**
