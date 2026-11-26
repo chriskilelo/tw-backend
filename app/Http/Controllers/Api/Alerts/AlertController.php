@@ -170,7 +170,7 @@ class AlertController extends Controller
     {
         Gate::authorize('delegate', $alert);
 
-        $this->alertService->delegateAlert($alert, $request->input('delegate_user_ids'), $request->user());
+        $this->alertService->delegateAlert($alert, $request->input('delegate_user_ids'), $request->user(), $request->validated('note'));
 
         return $this->respondWithData(new AlertDetailResource(
             $alert->fresh(['mission', 'submittedBy', 'assignedTo', 'attachments', 'feedback.postedBy', 'versions.editedBy'])

@@ -7,6 +7,7 @@ use App\Enums\UserStatus;
 use App\Models\Alert;
 use App\Models\AlertFeedback;
 use App\Models\AlertVersion;
+use App\Models\AuditLog;
 use App\Models\Ministry;
 use App\Models\User;
 use App\Policies\AlertPolicy;
@@ -33,6 +34,9 @@ class AlertService
      * @var array<int, string>
      */
     public const array DESIGNATED_DEPUTY_ELIGIBLE_ROLES = ['Ministry HQ Officer', 'Designated Deputy'];
+
+    /** FR-ALERT-007 AC1: the audit action that records a delegation and its note. */
+    public const string DELEGATION_AUDIT_ACTION = 'alert.delegated';
 
     public function __construct(
         private readonly NotificationService $notificationService,
@@ -94,23 +98,45 @@ class AlertService
      *                                       (CLAUDE.md Section 6); the first id
      *                                       is persisted as the primary
      *                                       assignee, every id is notified.
+     *
+     * FR-ALERT-007 AC1: the delegation is logged with the delegating user,
+     * the delegates, the note and the time (an alert.delegated audit row,
+     * which latestDelegation() reads back), and each delegate's
+     * notification carries the note.
      */
-    public function delegateAlert(Alert $alert, array $userIds, User $ps): void
+    public function delegateAlert(Alert $alert, array $userIds, User $ps, ?string $note = null): void
     {
         if ($userIds === []) {
             throw new InvalidArgumentException('At least one delegate user id is required.');
         }
+
+        $note = $note === null || trim($note) === '' ? null : trim($note);
 
         $alert->forceFill([
             'assigned_to_user_id' => $userIds[0],
             'status' => AlertStatus::Assigned,
         ])->save();
 
+        $this->auditService->record(
+            $ps,
+            self::DELEGATION_AUDIT_ACTION,
+            Alert::class,
+            $alert->id,
+            ['delegate_user_ids' => array_values($userIds), 'note' => $note],
+            null,
+            $alert->ministry_id,
+        );
+
+        $message = "Alert {$alert->reference_number} has been delegated to you by {$ps->full_name}.";
+        if ($note !== null) {
+            $message .= " Note: “{$note}”";
+        }
+
         foreach (User::query()->whereIn('id', $userIds)->get() as $delegate) {
             $this->notificationService->notify(
                 $delegate,
                 'alert_routed',
-                "Alert {$alert->reference_number} has been delegated to you by {$ps->full_name}.",
+                $message,
                 "/alerts/{$alert->id}",
             );
         }
@@ -177,6 +203,42 @@ class AlertService
         }
 
         return $feedback;
+    }
+
+    /**
+     * FR-ALERT-007: the alert's most recent delegation, from its audit row:
+     * who delegated it and when, to whom, and the note. Names survive a
+     * later deactivation (withTrashed, BR-002). Null when it was never
+     * delegated. AlertDetailResource decides who may see it.
+     *
+     * @return array{delegated_by: array{id: string, full_name: string}|null, delegated_at: string|null, note: string|null, delegates: array<int, array{id: string, full_name: string}>}|null
+     */
+    public function latestDelegation(Alert $alert): ?array
+    {
+        $entry = AuditLog::query()
+            ->where('action', self::DELEGATION_AUDIT_ACTION)
+            ->where('affected_entity_type', Alert::class)
+            ->where('affected_entity_id', $alert->id)
+            ->latest('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($entry === null) {
+            return null;
+        }
+
+        $delegateIds = array_values(array_filter((array) ($entry->changes['delegate_user_ids'] ?? []), 'is_string'));
+        $people = User::withTrashed()->whereIn('id', [...$delegateIds, $entry->user_id])->get(['id', 'full_name'])->keyBy('id');
+        $person = fn (?string $id): ?array => $id !== null && $people->has($id)
+            ? ['id' => $id, 'full_name' => $people[$id]->full_name]
+            : null;
+
+        return [
+            'delegated_by' => $person($entry->user_id),
+            'delegated_at' => $entry->created_at?->toIso8601String(),
+            'note' => is_string($entry->changes['note'] ?? null) ? $entry->changes['note'] : null,
+            'delegates' => array_values(array_filter(array_map($person, $delegateIds))),
+        ];
     }
 
     /**

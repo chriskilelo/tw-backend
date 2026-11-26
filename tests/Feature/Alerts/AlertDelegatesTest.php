@@ -1,6 +1,8 @@
 <?php
 
 use App\Enums\UserStatus;
+use App\Models\AuditLog;
+use App\Models\Notification;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Sdt\HqWorkspaceWorld;
 
@@ -89,4 +91,69 @@ it('accepts every person the list offers and refuses anyone it leaves out (TC-FR
     $this->actingAs($world->ps)->postJson("/api/v1/alerts/{$alert->id}/delegate", ['delegate_user_ids' => $offered])
         ->assertOk()
         ->assertJsonPath('data.assigned_to.id', $offered[0]);
+});
+
+// --- The delegation note (FR-ALERT-007 AC1) ---------------------------------------
+
+it('logs the delegation with the delegating user, delegates and note, and sends each delegate the note (TC-FR-ALERT-007-T)', function () {
+    $world = $this->world;
+    $alert = $world->alert();
+
+    $this->actingAs($world->ps)->postJson("/api/v1/alerts/{$alert->id}/delegate", [
+        'delegate_user_ids' => [$world->officer->id, $world->director->id],
+        'note' => '  Please check the buyer before we reply.  ',
+    ])->assertOk();
+
+    $entry = AuditLog::query()->where('action', 'alert.delegated')->where('affected_entity_id', $alert->id)->sole();
+    expect($entry->user_id)->toBe($world->ps->id)
+        ->and($entry->ministry_id)->toBe($world->trade->id)
+        // jsonb reorders object keys, so compare without key order.
+        ->and($entry->changes)->toEqual([
+            'delegate_user_ids' => [$world->officer->id, $world->director->id],
+            'note' => 'Please check the buyer before we reply.',
+        ]);
+
+    foreach ([$world->officer, $world->director] as $delegate) {
+        expect(Notification::query()->where('recipient_user_id', $delegate->id)->where('trigger_type', 'alert_routed')->sole()->message)
+            ->toBe("Alert {$alert->reference_number} has been delegated to you by Esther PS. Note: “Please check the buyer before we reply.”");
+    }
+});
+
+it('stores no note and adds none to the message when the note is left blank (TC-FR-ALERT-007-V)', function () {
+    $world = $this->world;
+    $alert = $world->alert();
+
+    $this->actingAs($world->ps)->postJson("/api/v1/alerts/{$alert->id}/delegate", [
+        'delegate_user_ids' => [$world->officer->id],
+        'note' => '   ',
+    ])->assertOk();
+
+    expect(AuditLog::query()->where('action', 'alert.delegated')->sole()->changes['note'])->toBeNull()
+        ->and(Notification::query()->where('recipient_user_id', $world->officer->id)->sole()->message)->not->toContain('Note:');
+});
+
+it('shows the latest delegation note to the PS and its delegates only (TC-FR-ALERT-007-U)', function () {
+    $world = $this->world;
+    $alert = $world->alert();
+    $this->actingAs($world->ps)->postJson("/api/v1/alerts/{$alert->id}/delegate", ['delegate_user_ids' => [$world->otherOfficer->id], 'note' => 'First thoughts.'])->assertOk();
+    $this->actingAs($world->ps)->postJson("/api/v1/alerts/{$alert->id}/delegate", ['delegate_user_ids' => [$world->officer->id, $world->director->id], 'note' => 'Over to you two.'])->assertOk();
+    $delegation = fn ($viewer) => $this->actingAs($viewer)->getJson("/api/v1/alerts/{$alert->id}")->assertOk()->json('data.delegation');
+
+    $seenByPs = $delegation($world->ps);
+    expect($seenByPs['note'])->toBe('Over to you two.')
+        ->and($seenByPs['delegated_by'])->toBe(['id' => $world->ps->id, 'full_name' => 'Esther PS'])
+        ->and(array_column($seenByPs['delegates'], 'full_name'))->toBe(['Carol Officer', 'Frank Director'])
+        ->and($seenByPs['delegated_at'])->not->toBeNull();
+
+    expect($delegation($world->officer)['note'])->toBe('Over to you two.')
+        ->and($delegation($world->director)['note'])->toBe('Over to you two.')
+        ->and($delegation($world->otherOfficer))->toBeNull()
+        ->and($delegation($world->berlinAttache))->toBeNull()
+        ->and($delegation($world->member('Head of Mission')))->toBeNull();
+});
+
+it('returns no delegation for an alert never delegated (TC-FR-ALERT-007-W)', function () {
+    $this->actingAs($this->world->ps)->getJson("/api/v1/alerts/{$this->world->alert()->id}")
+        ->assertOk()
+        ->assertJsonPath('data.delegation', null);
 });

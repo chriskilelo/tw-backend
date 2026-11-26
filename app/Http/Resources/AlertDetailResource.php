@@ -4,6 +4,8 @@ namespace App\Http\Resources;
 
 use App\Enums\AlertStatus;
 use App\Models\Alert;
+use App\Policies\AlertPolicy;
+use App\Services\AlertService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
@@ -12,7 +14,10 @@ use Illuminate\Support\Facades\Gate;
  * GET /alerts/{id}: full alert detail plus its feedback thread and version
  * history (FR-ALERT-006, API-001 AlertDetail schema), and allowed_actions
  * for the REQUESTING user from AlertPolicy, so the alert page and the HQ
- * workspace offer exactly what the API accepts.
+ * workspace offer exactly what the API accepts. `delegation` (FR-ALERT-007:
+ * the latest delegation and its note) is an internal HQ note: only the PS
+ * or Acting PS and the people it was delegated to see it; everyone else,
+ * the submitting attache and the oversight roles included, gets null.
  *
  * @mixin Alert
  */
@@ -76,9 +81,33 @@ class AlertDetailResource extends JsonResource
                 'created_at' => $version->created_at,
             ])),
             'allowed_actions' => $this->allowedActions($request),
+            'delegation' => $this->delegationFor($request),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function delegationFor(Request $request): ?array
+    {
+        $user = $request->user();
+        $role = $user?->role?->name;
+        $canDelegate = $user !== null && Gate::forUser($user)->allows('delegate', $this->resource);
+
+        // Only someone who delegates, or could have been delegated to, can see it.
+        if ($user === null || (! $canDelegate && ! in_array($role, AlertPolicy::DELEGATE_ROLES, true))) {
+            return null;
+        }
+
+        $delegation = app(AlertService::class)->latestDelegation($this->resource);
+
+        if ($delegation === null) {
+            return null;
+        }
+
+        return $canDelegate || in_array($user->id, array_column($delegation['delegates'], 'id'), true) ? $delegation : null;
     }
 
     /**
