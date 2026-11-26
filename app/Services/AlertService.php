@@ -9,6 +9,9 @@ use App\Models\AlertFeedback;
 use App\Models\AlertVersion;
 use App\Models\Ministry;
 use App\Models\User;
+use App\Policies\AlertPolicy;
+use App\Support\HqPortfolio;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -19,6 +22,18 @@ use InvalidArgumentException;
  */
 class AlertService
 {
+    /**
+     * FR-SDT-003, FR-ALERT-008: who may be switched on as the department's
+     * Designated Deputy — the people who can act on the alerts routed to
+     * them (AlertPolicy::isAlertRecipient()): an HQ trade officer, or an
+     * account holding the Designated Deputy role. A director or an attache
+     * would receive alerts they cannot acknowledge, and an administrator
+     * never sees operational records (BR-025).
+     *
+     * @var array<int, string>
+     */
+    public const array DESIGNATED_DEPUTY_ELIGIBLE_ROLES = ['Ministry HQ Officer', 'Designated Deputy'];
+
     public function __construct(
         private readonly NotificationService $notificationService,
         private readonly AuditService $auditService,
@@ -165,21 +180,79 @@ class AlertService
     }
 
     /**
-     * FR-SDT-003, FR-ALERT-008: eligibility is governed by permission, not
-     * job title, so this does not restrict $deputy to a specific role — it
-     * only requires the deputy to be an active account in a department.
+     * FR-ALERT-007, FR-SDT-002: everyone an alert may be delegated to — the
+     * active directors and HQ trade officers of the alert's own department
+     * (AlertPolicy::DELEGATE_ROLES). DelegateAlertRequest validates against
+     * this same query, so the picker never offers someone the server would
+     * refuse.
+     *
+     * @return Builder<User>
+     */
+    public function eligibleDelegates(Alert $alert): Builder
+    {
+        return User::query()
+            ->where('ministry_id', $alert->ministry_id)
+            ->where('status', UserStatus::Active->value)
+            ->whereHas('role', fn (Builder $query) => $query->whereIn('name', AlertPolicy::DELEGATE_ROLES));
+    }
+
+    /**
+     * K-02: the delegation picker's list. An HQ officer whose portfolio
+     * covers the alert is flagged (FR-SDT-012), using HqPortfolio's own
+     * rule, so the PS sees who already follows that market. No contact
+     * details are returned.
+     *
+     * @return array<int, array{id: string, full_name: string, role: array{name: string|null}, in_portfolio: bool, is_assignee: bool}>
+     */
+    public function delegateCandidates(Alert $alert): array
+    {
+        return $this->eligibleDelegates($alert)
+            ->with('role')
+            ->orderBy('full_name')
+            ->get()
+            ->map(fn (User $candidate): array => [
+                'id' => $candidate->id,
+                'full_name' => $candidate->full_name,
+                'role' => ['name' => $candidate->role?->name],
+                'in_portfolio' => $this->portfolioCoversAlert($candidate, $alert),
+                'is_assignee' => $alert->assigned_to_user_id === $candidate->id,
+            ])
+            ->all();
+    }
+
+    /**
+     * FR-SDT-003: the active accounts of a department that may be switched
+     * on as its Designated Deputy (DESIGNATED_DEPUTY_ELIGIBLE_ROLES).
+     *
+     * @return Builder<User>
+     */
+    public function designatedDeputyCandidates(string $ministryId): Builder
+    {
+        return User::query()
+            ->where('ministry_id', $ministryId)
+            ->where('status', UserStatus::Active->value)
+            ->whereHas('role', fn (Builder $query) => $query->whereIn('name', self::DESIGNATED_DEPUTY_ELIGIBLE_ROLES));
+    }
+
+    /**
+     * FR-SDT-003, FR-ALERT-008: the deputy must be an active HQ trade
+     * officer or Designated Deputy account (DESIGNATED_DEPUTY_ELIGIBLE_ROLES).
      * ADR-006: the activator may be the department's PS, Acting PS or
      * Ministry Administrator (all pinned to their own department), or a
      * System Administrator (any department).
      */
     public function activateDesignatedDeputy(User $activator, User $deputy): void
     {
-        if ($deputy->ministry_id === null || $deputy->status === UserStatus::Deactivated) {
+        if ($deputy->ministry_id === null) {
             throw new InvalidArgumentException('The designated deputy must be an active account in a department.');
         }
 
         if (! AdministrationService::isSystemAdministrator($activator) && $deputy->ministry_id !== $activator->ministry_id) {
             throw new InvalidArgumentException('The designated deputy must belong to your own department.');
+        }
+
+        if (! $this->designatedDeputyCandidates($deputy->ministry_id)->whereKey($deputy->id)->exists()) {
+            throw new InvalidArgumentException('The designated deputy must be an active HQ trade officer or Designated Deputy of the department.');
         }
 
         Ministry::query()->whereKey($deputy->ministry_id)->update([
@@ -256,8 +329,13 @@ class AlertService
     {
         $ministry = Ministry::query()->find($alert->ministry_id);
 
-        if ($ministry?->designated_deputy_active && $ministry->designated_deputy_user_id !== null) {
-            return $ministry->designatedDeputy;
+        // A deputy whose account has since been deactivated (soft-deleted)
+        // or locked cannot act, so the alert falls back to the PS rather
+        // than reaching nobody.
+        $deputy = $ministry?->designated_deputy_active ? $ministry->designatedDeputy : null;
+
+        if ($deputy !== null && $deputy->status === UserStatus::Active) {
+            return $deputy;
         }
 
         return User::query()
@@ -287,6 +365,28 @@ class AlertService
                 "/alerts/{$alert->id}",
             );
         }
+    }
+
+    /**
+     * Whether an HQ officer's portfolio covers the alert. HqPortfolio is the
+     * only place that decides membership, so its query rule is reused.
+     */
+    private function portfolioCoversAlert(User $candidate, Alert $alert): bool
+    {
+        if ($candidate->role?->name !== 'Ministry HQ Officer') {
+            return false;
+        }
+
+        $portfolio = HqPortfolio::forUser($candidate);
+
+        if ($portfolio->isEmpty()) {
+            return false;
+        }
+
+        $query = Alert::query()->withoutGlobalScopes()->whereKey($alert->id);
+        $portfolio->constrainAlerts($query);
+
+        return $query->exists();
     }
 
     private function generateReferenceNumber(): string

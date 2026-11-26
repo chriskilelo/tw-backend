@@ -5,12 +5,12 @@ namespace App\Http\Controllers\Api\Sdt;
 use App\Http\Controllers\Concerns\ApiResponds;
 use App\Http\Controllers\Controller;
 use App\Models\KpiTarget;
-use App\Models\User;
 use App\Services\KpiService;
 use App\Support\KpiPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 
 /**
  * FR-SDT-016, FR-SDT-017, FR-KPI-011: the HRM&D Officer's dedicated,
@@ -39,13 +39,26 @@ class HrmdDashboardController extends Controller
     }
 
     /**
+     * K-02, FR-SDT-017: the attaches the officer may summarise, for the
+     * picker. Same gate as the summary itself.
+     */
+    public function attaches(Request $request): JsonResponse
+    {
+        Gate::authorize('generateAttacheSummary', KpiTarget::class);
+
+        return $this->respondWithData($this->kpiService->hrmdAttaches($request->user()->ministry_id));
+    }
+
+    /**
      * FR-SDT-017: $userId is looked up directly (not implicit route model
      * binding) so a cross-ministry attache id can be rejected with an
      * explicit 404 rather than accidentally resolving via User's own
      * withTrashed() route-binding override (Session 17), which has no
      * ministry awareness at all — same IDOR-guard reasoning as the
      * notification-ownership and report-data-row precedents elsewhere in
-     * this codebase.
+     * this codebase. It resolves through KpiService::summarisableAttaches()
+     * (the picker's own query), so another department's account, a
+     * non-attache or an attache with no mission is 404, never a 500.
      */
     public function attacheSummary(Request $request, string $userId): JsonResponse
     {
@@ -57,9 +70,9 @@ class HrmdDashboardController extends Controller
         }
 
         $officer = $request->user();
-        $attache = User::query()->findOrFail($userId);
+        abort_unless(Str::isUuid($userId) && $officer->ministry_id !== null, 404);
 
-        abort_unless($attache->ministry_id === $officer->ministry_id, 404);
+        $attache = $this->kpiService->summarisableAttaches($officer->ministry_id)->whereKey($userId)->firstOrFail();
 
         return $this->respondWithData(
             $this->kpiService->attachePerformanceSummary($officer, $attache, $periodLabel),

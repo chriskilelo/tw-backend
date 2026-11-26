@@ -155,6 +155,17 @@ class AlertController extends Controller
         ]);
     }
 
+    /**
+     * K-02, FR-ALERT-007: the people this alert may be delegated to, for the
+     * PS's picker. Same gate as delegating itself (AlertPolicy::delegate()).
+     */
+    public function delegates(Alert $alert): JsonResponse
+    {
+        Gate::authorize('delegate', $alert);
+
+        return $this->respondWithData($this->alertService->delegateCandidates($alert));
+    }
+
     public function delegate(DelegateAlertRequest $request, Alert $alert): JsonResponse
     {
         Gate::authorize('delegate', $alert);

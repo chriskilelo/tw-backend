@@ -2,18 +2,17 @@
 
 namespace App\Http\Requests\Api\Alerts;
 
-use App\Enums\UserStatus;
 use App\Http\Requests\Api\FormRequest;
 use App\Models\Alert;
-use App\Models\User;
-use App\Policies\AlertPolicy;
+use App\Services\AlertService;
 use Illuminate\Validation\Validator;
 
 /**
  * FR-ALERT-007, FR-SDT-002: the primary recipient delegates an alert to one
  * or more HQ users, with an optional note. A delegate must be an active
  * director or HQ trade officer of the alert's own department
- * (AlertPolicy::DELEGATE_ROLES): the first delegate becomes the alert's
+ * (AlertService::eligibleDelegates(), the same query that fills the
+ * delegation picker): the first delegate becomes the alert's
  * assignee and sees it in their HQ workspace (FR-SDT-013), so an account of
  * another department, a deactivated account or an attache is refused
  * rather than handed the alert. AlertPolicy::delegate() is checked before
@@ -54,11 +53,8 @@ class DelegateAlertRequest extends FormRequest
                     return;
                 }
 
-                $eligible = User::query()
+                $eligible = app(AlertService::class)->eligibleDelegates($alert)
                     ->whereIn('id', $ids)
-                    ->where('ministry_id', $alert->ministry_id)
-                    ->where('status', UserStatus::Active->value)
-                    ->whereHas('role', fn ($query) => $query->whereIn('name', AlertPolicy::DELEGATE_ROLES))
                     ->count();
 
                 if ($eligible !== count($ids)) {

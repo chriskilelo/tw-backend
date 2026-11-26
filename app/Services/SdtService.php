@@ -4,13 +4,16 @@ namespace App\Services;
 
 use App\Enums\AlertStatus;
 use App\Enums\InquiryStatus;
+use App\Enums\UserStatus;
 use App\Models\Alert;
+use App\Models\AuditLog;
 use App\Models\Directive;
 use App\Models\Inquiry;
 use App\Models\Ministry;
 use App\Models\Mission;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -38,9 +41,22 @@ class SdtService
     /** How many items each PS dashboard list shows; the counts cover the rest. */
     private const DASHBOARD_LIST_LIMIT = 10;
 
+    /**
+     * FR-SDT-004: who may be made Acting PS. The users table has no job
+     * title, so the "Secretary for Trade or Secretary for Administration"
+     * of the requirement is approximated by the department's HQ leadership
+     * roles. Attaches (posted abroad), the HRM&D Officer (KPI only,
+     * FR-AUTH-016) and both administrator roles (BR-025) are never eligible:
+     * activation hands over the PS's full authority.
+     *
+     * @var array<int, string>
+     */
+    public const array ACTING_PS_ELIGIBLE_ROLES = ['Ministry HQ Director', 'Ministry Publishing Authority', 'Ministry HQ Officer', 'Designated Deputy'];
+
     public function __construct(
         private readonly AuditService $auditService,
         private readonly NotificationService $notificationService,
+        private readonly AlertService $alertService,
     ) {}
 
     /**
@@ -85,10 +101,9 @@ class SdtService
      * their role to the Acting PS role — which already carries the
      * near-identical Ministry PS permission set (PermissionCatalogueService)
      * — preserving their standing role to revert to on deactivation.
-     * Eligibility is governed by ministry membership, not job title:
-     * CLAUDE.md's users table has no title/position column to distinguish
-     * "Secretary for Trade" from any other ministry user, mirroring
-     * AlertService::activateDesignatedDeputy()'s precedent.
+     * The target must be an active account of the department holding one
+     * of ACTING_PS_ELIGIBLE_ROLES (actingPsCandidates(), the same query the
+     * pickers list).
      */
     public function activateActingPs(User $activator, User $target): void
     {
@@ -104,6 +119,10 @@ class SdtService
 
         if (in_array($target->role?->name, ['Ministry PS', 'Acting PS'], true)) {
             throw new InvalidArgumentException('This person is already the PS or Acting PS.');
+        }
+
+        if (! $this->actingPsCandidates($target->ministry_id)->whereKey($target->id)->exists()) {
+            throw new InvalidArgumentException('The Acting PS must be an active director, Director of External Trade, HQ trade officer or Designated Deputy of the department.');
         }
 
         $ministry = Ministry::query()->findOrFail($target->ministry_id);
@@ -142,6 +161,98 @@ class SdtService
             "{$activator->full_name} made you Acting PS of {$ministry->name}. You have the PS's dashboards and authority until the assignment ends.",
             '/sdt/ps-dashboard',
         );
+    }
+
+    /**
+     * FR-SDT-004: the active accounts of a department that may be made its
+     * Acting PS (ACTING_PS_ELIGIBLE_ROLES).
+     *
+     * @return Builder<User>
+     */
+    public function actingPsCandidates(string $ministryId): Builder
+    {
+        return User::query()
+            ->where('ministry_id', $ministryId)
+            ->where('status', UserStatus::Active->value)
+            ->whereHas('role', fn (Builder $query) => $query->whereIn('name', self::ACTING_PS_ELIGIBLE_ROLES));
+    }
+
+    /**
+     * K-08, FR-SDT-003 to 006: whether each leadership switch of a
+     * department is on, who holds it and since when, and who may be chosen
+     * for it. The Acting PS holder is described by their standing role
+     * (they hold the Acting PS role only while the assignment lasts). The
+     * start date is the latest activation in the audit trail, which every
+     * activation writes. A holder whose account has since been deactivated
+     * is still named (withTrashed), with its status, so the screen can warn.
+     *
+     * @return array{acting_ps: array<string, mixed>, designated_deputy: array<string, mixed>}
+     */
+    public function leadershipSwitches(Ministry $ministry): array
+    {
+        return [
+            'acting_ps' => [
+                'active' => $ministry->acting_ps_active,
+                'holder' => $ministry->acting_ps_active
+                    ? $this->switchHolder($ministry, $ministry->acting_ps_user_id, 'acting_ps.activated', standingRole: true)
+                    : null,
+                'candidates' => $this->switchCandidates($this->actingPsCandidates($ministry->id)),
+            ],
+            'designated_deputy' => [
+                'active' => $ministry->designated_deputy_active,
+                'holder' => $ministry->designated_deputy_active
+                    ? $this->switchHolder($ministry, $ministry->designated_deputy_user_id, 'designated_deputy.activated', standingRole: false)
+                    : null,
+                'candidates' => $this->switchCandidates($this->alertService->designatedDeputyCandidates($ministry->id)),
+            ],
+        ];
+    }
+
+    /**
+     * @return array{id: string, full_name: string, role: array{name: string|null}, status: string, since: string|null}|null
+     */
+    private function switchHolder(Ministry $ministry, ?string $userId, string $activationAction, bool $standingRole): ?array
+    {
+        $holder = $userId === null ? null : User::withTrashed()->with('role')->find($userId);
+
+        if ($holder === null) {
+            return null;
+        }
+
+        $roleName = $holder->role?->name;
+
+        if ($standingRole && $holder->acting_ps_original_role_id !== null) {
+            $roleName = Role::query()->whereKey($holder->acting_ps_original_role_id)->value('name') ?? $roleName;
+        }
+
+        $since = AuditLog::query()
+            ->where('action', $activationAction)
+            ->where('affected_entity_id', $ministry->id)
+            ->latest('created_at')
+            ->value('created_at');
+
+        return [
+            'id' => $holder->id,
+            'full_name' => $holder->full_name,
+            'role' => ['name' => $roleName],
+            'status' => $holder->status->value,
+            'since' => $since === null ? null : Carbon::parse($since)->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     * @return array<int, array{id: string, full_name: string, role: array{name: string|null}}>
+     */
+    private function switchCandidates(Builder $query): array
+    {
+        return $query->with('role')->orderBy('full_name')->get()
+            ->map(fn (User $candidate): array => [
+                'id' => $candidate->id,
+                'full_name' => $candidate->full_name,
+                'role' => ['name' => $candidate->role?->name],
+            ])
+            ->all();
     }
 
     /**

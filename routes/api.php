@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\Sdt\DesignatedDeputyController;
 use App\Http\Controllers\Api\Sdt\DirectivesController as SdtDirectivesController;
 use App\Http\Controllers\Api\Sdt\HqWorkspaceController;
 use App\Http\Controllers\Api\Sdt\HrmdDashboardController;
+use App\Http\Controllers\Api\Sdt\LeadershipController;
 use App\Http\Controllers\Api\Sdt\PsDashboardController;
 use App\Http\Controllers\Api\Sdt\ReportsController as SdtReportsController;
 use App\Http\Controllers\Api\SearchController;
@@ -157,6 +158,7 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('/{alert}', [AlertController::class, 'update']);
             Route::post('/{alert}/attachments', [AlertController::class, 'storeAttachment']);
             Route::get('/{alert}/attachments/{attachment}', [AlertController::class, 'downloadAttachment']);
+            Route::get('/{alert}/delegates', [AlertController::class, 'delegates']);
             Route::post('/{alert}/delegate', [AlertController::class, 'delegate']);
             Route::post('/{alert}/acknowledge', [AlertController::class, 'acknowledge']);
             Route::post('/{alert}/feedback', [AlertController::class, 'postFeedback']);
@@ -397,6 +399,7 @@ Route::prefix('v1')->group(function (): void {
                 // FR-SDT-018 guard treats as KPI-scoped.
                 Route::prefix('hrmd-dashboard')->group(function (): void {
                     Route::get('/', [HrmdDashboardController::class, 'show']);
+                    Route::get('/attaches', [HrmdDashboardController::class, 'attaches']);
                     Route::get('/{userId}/summary', [HrmdDashboardController::class, 'attacheSummary']);
                 });
             });
@@ -404,6 +407,10 @@ Route::prefix('v1')->group(function (): void {
             // Not ministry-scoped: acts on explicit User/Ministry ids, not
             // a ministry-scoped model (mirrors Session 13's reasoning for
             // master-data/mfa-awareness).
+            // K-08: the state of both leadership switches, read by the PS
+            // dashboard and the Leadership Switches page.
+            Route::get('/leadership', [LeadershipController::class, 'show']);
+
             Route::post('/acting-ps/activate', [ActingPsController::class, 'activate']);
             Route::post('/acting-ps/deactivate', [ActingPsController::class, 'deactivate']);
 

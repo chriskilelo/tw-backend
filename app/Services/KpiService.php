@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Support\KpiPeriod;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -1032,6 +1033,55 @@ class KpiService
         );
 
         return $matrix;
+    }
+
+    /**
+     * FR-SDT-017, K-02: the attaches an HRM&D Officer may summarise — the
+     * department's Ministry Attache accounts that are posted at a mission.
+     * Deactivated accounts are excluded by the soft delete. The summary
+     * endpoint resolves its user through this same query.
+     *
+     * @return Builder<User>
+     */
+    public function summarisableAttaches(string $ministryId): Builder
+    {
+        return User::query()
+            ->where('ministry_id', $ministryId)
+            ->whereNotNull('mission_id')
+            ->whereHas('role', fn (Builder $query) => $query->where('name', 'Ministry Attache'));
+    }
+
+    /**
+     * K-02: the HRM&D attache picker's list, by mission then name, marking
+     * the attache posted at each mission (mission_ministry_links). No
+     * contact details are returned.
+     *
+     * @return array<int, array{id: string, full_name: string, mission: array{id: string, name: string, host_country: string}, posted: bool}>
+     */
+    public function hrmdAttaches(string $ministryId): array
+    {
+        $posted = collect($this->postedAttaches($ministryId))->pluck('id')->all();
+
+        return $this->summarisableAttaches($ministryId)
+            ->with('mission')
+            ->get()
+            ->filter(fn (User $attache): bool => $attache->mission !== null)
+            ->sortBy([
+                fn (User $a, User $b): int => strcmp($a->mission->name, $b->mission->name),
+                fn (User $a, User $b): int => strcmp($a->full_name, $b->full_name),
+            ])
+            ->map(fn (User $attache): array => [
+                'id' => $attache->id,
+                'full_name' => $attache->full_name,
+                'mission' => [
+                    'id' => $attache->mission->id,
+                    'name' => $attache->mission->name,
+                    'host_country' => $attache->mission->host_country,
+                ],
+                'posted' => in_array($attache->id, $posted, true),
+            ])
+            ->values()
+            ->all();
     }
 
     /**
